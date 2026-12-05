@@ -35,6 +35,7 @@
     "start": "ts-node './lib/xlsx/test/xmlTool.test.ts"
   },
   "dependencies": {
+    "@xmldom/xmldom": "^0.8.15",
     "fs": "^0.0.1-security",
     "jszip": "^3.10.1",
     "xml2js": "^0.6.2"

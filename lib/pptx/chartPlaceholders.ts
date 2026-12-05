@@ -1,0 +1,193 @@
+import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
+import { promises as fs } from 'fs';
+import { posix as path } from 'path';
+import { XmlTool } from '../xmlTool';
+import { ChartTool } from '../xlsx/chartTool';
+import { IPPTChartData, PptxChartPlaceholder, PptxChartPlaceholderInput } from '../xlsx/models/data.model';
+import { XlsxGenerator } from '../xlsx/xlsxGenerator';
+import { PptGraphicTool } from './pptGraphicTool';
+
+const presentationNs = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+const drawingNs = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const chartNs = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+const officeRelNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const packageRelNs = 'http://schemas.openxmlformats.org/package/2006/relationships';
+const contentTypesNs = 'http://schemas.openxmlformats.org/package/2006/content-types';
+
+function chartTargets(charts: PptxChartPlaceholderInput): Map<string, Omit<IPPTChartData, 'location'>> {
+    const definitions: readonly PptxChartPlaceholder[] = Array.isArray(charts)
+        ? charts
+        : typeof charts['handle'] === 'string' ? [charts as PptxChartPlaceholder] : undefined;
+    if (!definitions) return new Map(Object.entries(charts));
+
+    const targets = new Map<string, Omit<IPPTChartData, 'location'>>();
+    for (const { handle, title, ...options } of definitions) {
+        const key = handle.trim();
+        if (!key || /[{}]/.test(key)) throw new Error('Chart handles must be nonempty text without braces');
+        if (targets.has(key)) throw new Error(`Duplicate chart handle: ${key}`);
+        targets.set(key, { ...options, title: typeof title === 'string' ? { name: title } : title });
+    }
+    return targets;
+}
+
+function children(parent: Element, namespace: string, name: string): Element[] {
+    return Array.from(parent.childNodes).filter((node): node is Element => {
+        return node.nodeType === 1 && (node as Element).namespaceURI === namespace &&
+            (node as Element).localName === name;
+    });
+}
+
+function append(parent: Element, namespace: string, name: string, attrs: Record<string, string> = {}) {
+    const element = parent.ownerDocument.createElementNS(namespace, name);
+    for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
+    parent.appendChild(element);
+    return element;
+}
+
+function markerName(shape: Element) {
+    const body = children(shape, presentationNs, 'txBody')[0];
+    const paragraphs = body ? children(body, drawingNs, 'p') : [];
+    if (paragraphs.length !== 1) return undefined;
+    const text = Array.from(paragraphs[0].getElementsByTagNameNS(drawingNs, 't'))
+        .map(run => run.textContent).join('').trim();
+    return /^\{\{\s*([^{}]+?)\s*\}\}$/.exec(text)?.[1];
+}
+
+function chartFrame(shape: Element, name: string, relationshipId: string): Element {
+    const id = shape.getElementsByTagNameNS(presentationNs, 'cNvPr').item(0)?.getAttribute('id');
+    const transform = shape.getElementsByTagNameNS(drawingNs, 'xfrm').item(0);
+    const offset = transform?.getElementsByTagNameNS(drawingNs, 'off').item(0);
+    const size = transform?.getElementsByTagNameNS(drawingNs, 'ext').item(0);
+    const x = offset?.getAttribute('x');
+    const y = offset?.getAttribute('y');
+    const cx = size?.getAttribute('cx');
+    const cy = size?.getAttribute('cy');
+    if (!id || !/^-?\d+$/.test(x || '') || !/^-?\d+$/.test(y || '') ||
+        !/^[1-9]\d*$/.test(cx || '') || !/^[1-9]\d*$/.test(cy || '')) {
+        throw new Error(`Chart placeholder "{{${name}}}" needs an explicitly positioned text box with a nonzero size`);
+    }
+
+    const frame = shape.ownerDocument.createElementNS(presentationNs, 'p:graphicFrame');
+    const properties = append(frame, presentationNs, 'p:nvGraphicFramePr');
+    append(properties, presentationNs, 'p:cNvPr', { id, name });
+    append(properties, presentationNs, 'p:cNvGraphicFramePr');
+    append(properties, presentationNs, 'p:nvPr');
+    const position = append(frame, presentationNs, 'p:xfrm');
+    append(position, drawingNs, 'a:off', { x, y });
+    append(position, drawingNs, 'a:ext', { cx, cy });
+    const graphic = append(frame, drawingNs, 'a:graphic');
+    const data = append(graphic, drawingNs, 'a:graphicData', { uri: chartNs });
+    append(data, chartNs, 'c:chart').setAttributeNS(officeRelNs, 'r:id', relationshipId);
+    return frame;
+}
+
+export async function fillChartPlaceholders(input: string | Buffer, charts: PptxChartPlaceholderInput): Promise<Buffer> {
+    const targets = chartTargets(charts);
+    const xml = new XmlTool();
+    const zip = xml.getZip();
+    await zip.loadAsync(typeof input === 'string' ? await fs.readFile(input) : input);
+
+    const parser = new DOMParser({
+        errorHandler: {
+            error: (message: string) => { throw new Error(message); },
+            fatalError: (message: string) => { throw new Error(message); }
+        }
+    });
+    const serializer = new XMLSerializer();
+    const serialize = (document: Document) => serializer.serializeToString(
+        document, false, undefined, { requireWellFormed: true }
+    );
+    const read = async (part: string): Promise<Document> => {
+        const file = zip.file(part);
+        if (!file) throw new Error(`PowerPoint package is missing ${part}`);
+        const document = parser.parseFromString(await file.async('string'), 'application/xml');
+        // xmldom 0.8 represents the XML declaration as a processing instruction.
+        // The modified part is written as UTF-8, which does not need a declaration.
+        if (document.firstChild?.nodeType === 7 && document.firstChild.nodeName === 'xml') {
+            document.removeChild(document.firstChild);
+        }
+        return document;
+    };
+
+    const presentationPart = 'ppt/presentation.xml';
+    const presentation = await read(presentationPart);
+    if (presentation.documentElement.namespaceURI !== presentationNs) {
+        throw new Error('Chart placeholders require a standard .pptx presentation');
+    }
+    const slideRels = await read('ppt/_rels/presentation.xml.rels');
+    const slideParts = new Map(children(slideRels.documentElement, packageRelNs, 'Relationship')
+        .filter(rel => rel.getAttribute('Type') === `${officeRelNs}/slide`)
+        .map(rel => [rel.getAttribute('Id'), rel.getAttribute('Target')]));
+    const remaining = new Set(targets.keys());
+    const matches = [];
+    for (const slide of Array.from(presentation.getElementsByTagNameNS(presentationNs, 'sldId'))) {
+        const target = slideParts.get(slide.getAttributeNS(officeRelNs, 'id'));
+        if (!target) throw new Error('PowerPoint package is missing a slide relationship');
+        const part = target.startsWith('/') ? target.slice(1) : path.join(path.dirname(presentationPart), target);
+        const document = await read(part);
+        const tree = document.getElementsByTagNameNS(presentationNs, 'spTree').item(0);
+        const shapes = tree ? children(tree, presentationNs, 'sp') : [];
+        const placeholders = shapes.map(shape => ({ shape, name: markerName(shape) }))
+            .filter(({ name }) => name !== undefined && targets.has(name));
+        if (placeholders.length) matches.push({ part, document, placeholders });
+        for (const { name } of placeholders) remaining.delete(name);
+    }
+
+    if (remaining.size) throw new Error(`Chart placeholders not found: ${Array.from(remaining).join(', ')}`);
+    if (!matches.length) return xml.generateBuffer();
+
+    const typesPart = '[Content_Types].xml';
+    const types = await read(typesPart);
+    const registeredParts = new Set(children(types.documentElement, contentTypesNs, 'Override')
+        .map(override => override.getAttribute('PartName')));
+    const templates = new XmlTool();
+    await templates.readOriginal('pptx');
+    const graphics = new PptGraphicTool(xml, new XlsxGenerator(), new ChartTool(xml));
+    let chartId = 0;
+    for (const { part, document, placeholders } of matches) {
+        const relPart = path.join(path.dirname(part), '_rels', path.basename(part) + '.rels');
+        const relationships = zip.file(relPart)
+            ? await read(relPart)
+            : parser.parseFromString(`<Relationships xmlns="${packageRelNs}"/>`, 'application/xml');
+        const relationshipIds = new Set(children(relationships.documentElement, packageRelNs, 'Relationship')
+            .map(rel => rel.getAttribute('Id')));
+        for (const { shape, name } of placeholders) {
+            let chartPart: string;
+            let embeddingPart: string;
+            let relationshipId: string;
+            do {
+                chartId++;
+                chartPart = `ppt/charts/chart${chartId}.xml`;
+                embeddingPart = `ppt/embeddings/Microsoft_Excel_Sheet${chartId}.xlsx`;
+                relationshipId = `rIdChart${chartId}`;
+            } while (zip.file(chartPart) || zip.file(embeddingPart) ||
+                zip.file(`ppt/charts/_rels/chart${chartId}.xml.rels`) ||
+                registeredParts.has('/' + chartPart) || registeredParts.has('/' + embeddingPart) ||
+                relationshipIds.has(relationshipId));
+            const frame = chartFrame(shape, name, relationshipId);
+            const options = targets.get(name);
+            if (options.type !== 'line' && options.type !== 'bar') {
+                throw new Error(`Unsupported PowerPoint chart type for "{{${name}}}"`);
+            }
+            await graphics.writeChartParts(options, chartId, templates);
+            append(types.documentElement, contentTypesNs, 'Override', {
+                PartName: '/' + chartPart,
+                ContentType: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml'
+            });
+            append(types.documentElement, contentTypesNs, 'Override', {
+                PartName: '/' + embeddingPart,
+                ContentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            });
+            append(relationships.documentElement, packageRelNs, 'Relationship', {
+                Id: relationshipId,
+                Type: `${officeRelNs}/chart`,
+                Target: path.relative(path.dirname(part), chartPart)
+            });
+            shape.parentNode.replaceChild(frame, shape);
+        }
+        zip.file(part, serialize(document));
+        zip.file(relPart, serialize(relationships));
+    }
+    zip.file(typesPart, serialize(types));
+    return xml.generateBuffer();
+}

@@ -4,6 +4,8 @@ Generate Excel workbooks and PowerPoint decks with editable charts from Node.js.
 Create multiple worksheets or slides, add tables and charts, and save the result
 to a file or return a Buffer.
 
+You can also [fill chart placeholders in an existing PowerPoint deck](#fill-chart-placeholders-in-an-existing-deck).
+
 | Format | Chart types |
 | --- | --- |
 | Excel (`.xlsx`) | Line, column (`type: "bar"`), pie, scatter |
@@ -99,6 +101,49 @@ PowerPoint charts also accept a two-dimensional array in `data`. The first
 row supplies the categories and each remaining row supplies a series. Use
 `labels: true` when the first cell of each series row contains its name, as in
 the summary table above.
+
+### Fill chart placeholders in an existing deck
+
+In PowerPoint, draw two ungrouped text boxes on the same slide, one for each
+chart. Type `{{sales}}` in the first box and `{{costs}}` in the second, then
+save the deck as `template.pptx`. Each handle matches the text in one box
+independently of the slide title.
+
+```js
+import { writeFile } from "node:fs/promises";
+import { PptxGenetator } from "office-chart";
+
+const deck = await PptxGenetator.fillChartPlaceholders("template.pptx", [
+  {
+    handle: "sales",
+    title: "Sales by month",
+    type: "bar",
+    data: [
+      { name: "North", labels: ["January", "February"], values: [12, 18] },
+      { name: "South", labels: ["January", "February"], values: [9, 14] },
+    ],
+  },
+  {
+    handle: "costs",
+    title: "Costs by month",
+    type: "line",
+    data: [
+      { name: "North", labels: ["January", "February"], values: [6, 8] },
+      { name: "South", labels: ["January", "February"], values: [5, 7] },
+    ],
+  },
+]);
+
+await writeFile("sales-filled.pptx", deck);
+```
+
+The method accepts a file path or a Buffer and returns a new PowerPoint Buffer.
+Each chart takes the position and size of its text box. The two charts above
+can appear on the same slide or on different slides. If a marker appears more
+than once, every matching box is filled. For a single chart, pass one object
+instead of an array. The keyed format, such as `{ sales: { type, title, data } }`,
+also works. Unmatched text boxes stay in the deck. A supplied handle with no
+matching text box raises an error.
 
 ## Output and formatting
 

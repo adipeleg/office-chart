@@ -78,6 +78,22 @@ export class PptGraphicTool {
     }
 
     public addChart = async (slide, chartOpt: IPPTChartData, slideId: number) => {
+        const chartId = await this.writeChartParts(chartOpt);
+
+        const slideWithChart = await this.xmlTool.readXml('ppt/slides/slide3.xml');
+        const graphicFrame = slideWithChart['p:sld']['p:cSld']['p:spTree']['p:graphicFrame'];
+        graphicFrame['a:graphic']['a:graphicData']['c:chart'].$['r:id'] = "rId" + chartId;
+
+        if (chartOpt.location) {
+            this.addLocationGraphicElements(slideWithChart, chartOpt.location);
+        }
+
+        slide['p:sld']['p:cSld']['p:spTree']['p:graphicFrame'] = graphicFrame;
+        await this.xmlTool.write(`ppt/slides/slide${slideId}.xml`, slide);
+        await this.addSlideChartRel(slideId, chartId);
+    }
+
+    public async writeChartParts(chartOpt: IPPTChartData, chartId?: number, templates = this.xmlTool) {
         const namedSeries = !!chartOpt.data?.length && !Array.isArray(chartOpt.data[0]);
         const data = this.buildData(chartOpt.data, namedSeries);
         const labels = chartOpt.labels ?? namedSeries;
@@ -92,26 +108,11 @@ export class PptGraphicTool {
             range: `${firstColumn}1:${getColumnName(data[0].length)}${data.length}`
         };
 
-        const chartId = await this.addContentTypeChart();
-        await this.addChartRef(chartId);
+        chartId ??= await this.addContentTypeChart();
+        await this.addChartRef(chartId, templates);
         await this.createXlsxWithTableAndChart(data.slice(), chartId);
-
-        await this.buildChart(options, chartId);
-
-        const slideWithChart = await this.xmlTool.readXml('ppt/slides/slide3.xml');
-
-        const graphicFrame = slideWithChart['p:sld']['p:cSld']['p:spTree']['p:graphicFrame'];
-        graphicFrame['a:graphic']['a:graphicData']['c:chart'].$['r:id'] = "rId" + chartId;
-
-        if (chartOpt?.location) {
-            this.addLocationGraphicElements(slideWithChart, chartOpt.location)
-        }
-
-        slide['p:sld']['p:cSld']['p:spTree']['p:graphicFrame'] = graphicFrame;
-
-        this.xmlTool.write(`ppt/slides/slide${slideId}.xml`, slide);
-        await this.addSlideChartRel(slideId, chartId);
-
+        await this.buildChart(options, chartId, templates);
+        return chartId;
     }
 
     private buildData = (data: any[][] | IPPTChartDataVal[], namedSeries: boolean): any[][] => {
@@ -128,12 +129,12 @@ export class PptGraphicTool {
         return (data as any[][]) || [];
     }
 
-    private buildChart = async (chartOpt: IPPTChartData, chartId: number) => {
-        let readChart = await this.xmlTool.readXml(`ppt/charts/chart${chartOpt.type === 'line' ? 1 : 2}.xml`);
+    private buildChart = async (chartOpt: IPPTChartData, chartId: number, templates: XmlTool) => {
+        const readChart = await templates.readXml(`ppt/charts/chart${chartOpt.type === 'line' ? 1 : 2}.xml`);
         const chartData = this.chartTool.buildChart(readChart, chartOpt, 'chart' + chartId);
         chartData['c:chartSpace']['c:externalData'].$['r:id'] = "rId" + chartId;
 
-        this.xmlTool.write(`ppt/charts/chart${chartId}.xml`, chartData)
+        await this.xmlTool.write(`ppt/charts/chart${chartId}.xml`, chartData);
     }
 
     private addContentTypeChart = async (): Promise<number> => {
@@ -181,8 +182,8 @@ export class PptGraphicTool {
 
     }
 
-    private addChartRef = async (id: number) => {
-        const chartRel = await this.xmlTool.readXml('ppt/charts/_rels/chart1.xml.rels');
+    private addChartRef = async (id: number, templates: XmlTool) => {
+        const chartRel = await templates.readXml('ppt/charts/_rels/chart1.xml.rels');
 
         chartRel['Relationships']['Relationship'] = {
             '$':

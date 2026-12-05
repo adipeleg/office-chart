@@ -1,5 +1,5 @@
 /// <reference types="node" preserve="true" />
-import { IData, IPPTChartData, IPptTableOpt } from './../xlsx/models/data.model';
+import { IPPTChartData, IPptTableOpt, PptxChartPlaceholderInput } from './../xlsx/models/data.model';
 import { XlsxGenerator } from './../xlsx/xlsxGenerator';
 import { PptTool } from './pptTool';
 import { XmlTool } from "../xmlTool";
@@ -8,6 +8,14 @@ import { PptGraphicTool } from './pptGraphicTool';
 import { ChartTool } from '../xlsx/chartTool';
 
 export class PptxGenetator {
+    public static async fillChartPlaceholders(
+        input: string | Buffer,
+        charts: PptxChartPlaceholderInput
+    ): Promise<Buffer> {
+        const { fillChartPlaceholders } = await import('./chartPlaceholders');
+        return fillChartPlaceholders(input, charts);
+    }
+
     private xmlTool: XmlTool = new XmlTool();
     private pptTool: PptTool = new PptTool(this.xmlTool);
     private pptGraphicTool: PptGraphicTool = new PptGraphicTool(this.xmlTool, new XlsxGenerator(), new ChartTool(this.xmlTool));

@@ -47,6 +47,17 @@ export interface IPPTChartDataVal {
     values: number[]
 }
 
+export type PptxChartPlaceholder = Omit<IPPTChartData, 'location' | 'data' | 'title'> & {
+    handle: string;
+    title: string | IPPTChartData['title'];
+    data: NonNullable<IPPTChartData['data']>;
+};
+
+export type PptxChartPlaceholderInput =
+    | PptxChartPlaceholder
+    | readonly PptxChartPlaceholder[]
+    | Readonly<Record<string, Omit<IPPTChartData, 'location'>>>;
+
 export interface IPptTableOpt {
     x?: string,
     y?: string,

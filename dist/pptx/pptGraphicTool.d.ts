@@ -11,6 +11,7 @@ export declare class PptGraphicTool {
     private addRow;
     private addLocationGraphicElements;
     addChart: (slide: any, chartOpt: IPPTChartData, slideId: number) => Promise<void>;
+    writeChartParts(chartOpt: IPPTChartData, chartId?: number, templates?: XmlTool): Promise<number>;
     private buildData;
     private buildChart;
     private addContentTypeChart;

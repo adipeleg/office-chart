@@ -1,7 +1,8 @@
 /// <reference types="node" preserve="true" />
-import { IPPTChartData, IPptTableOpt } from './../xlsx/models/data.model';
+import { IPPTChartData, IPptTableOpt, PptxChartPlaceholderInput } from './../xlsx/models/data.model';
 import { ITextModel } from './models/text.model';
 export declare class PptxGenetator {
+    static fillChartPlaceholders(input: string | Buffer, charts: PptxChartPlaceholderInput): Promise<Buffer>;
     private xmlTool;
     private pptTool;
     private pptGraphicTool;

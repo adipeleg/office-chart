@@ -3,6 +3,59 @@ import { PptxGenetator } from './../pptxGenerator';
 import JSZip from 'jszip';
 import { parseStringPromise } from 'xml2js';
 describe('create pptx', () => {
+    it('replaces text placeholders with editable charts while preserving the original deck', async () => {
+        const deck = new PptxGenetator();
+        await deck.createPresentation();
+        const slide = await deck.createSlide();
+        await slide.addTitle('{{sales}}', { x: '1000', y: '2000', cx: '3000000', cy: '2000000' });
+        await slide.addSubTitle('{{costs}}');
+        const data = [{ name: 'North', labels: ['Jan', 'Feb'], values: [4, 8] }];
+        await slide.addChart({ type: 'line', title: { name: 'Existing chart' }, data });
+        const untouched = await deck.createSlide();
+        await untouched.addTitle('sales');
+        await untouched.addSubTitle('{{no-data}}');
+
+        const source = await JSZip.loadAsync(await deck.generate('', 'buffer'));
+        const editedPath = `ppt/slides/slide${slide.id}.xml`;
+        const untouchedPath = `ppt/slides/slide${untouched.id}.xml`;
+        const original = await source.file(editedPath).async('string');
+        source.file(editedPath, original.replace('{{sales}}</a:t>', '{{sa</a:t></a:r><a:r><a:t>les}}</a:t>'));
+        const input = await source.generateAsync({ type: 'nodebuffer' });
+
+        const output = await PptxGenetator.fillChartPlaceholders(input, [
+            { handle: 'sales', type: 'bar', title: 'Sales', data },
+            { handle: 'costs', type: 'line', title: { name: 'Costs' }, data }
+        ]);
+        const result = await JSZip.loadAsync(output, { checkCRC32: true });
+        const edited = await result.file(editedPath).async('string');
+        expect(edited.match(/<p:graphicFrame>/g)).toHaveLength(3);
+        expect(edited).not.toContain('{{');
+        expect(edited).toMatch(/<a:off[^>]*x="1000"[^>]*y="2000"/);
+        expect(edited).toMatch(/<a:ext[^>]*cx="3000000"[^>]*cy="2000000"/);
+        expect(await result.file(untouchedPath).async('string')).toBe(await source.file(untouchedPath).async('string'));
+        expect(await result.file('ppt/charts/chart3.xml').async('string')).toBe(await source.file('ppt/charts/chart3.xml').async('string'));
+        const rels = await result.file(`ppt/slides/_rels/slide${slide.id}.xml.rels`).async('string');
+        for (const id of [4, 5]) {
+            expect(edited).toContain(`r:id="rIdChart${id}"`);
+            expect(rels).toContain(`Target="../charts/chart${id}.xml"`);
+            expect(result.file(`ppt/embeddings/Microsoft_Excel_Sheet${id}.xlsx`)).not.toBeNull();
+        }
+        const single = await PptxGenetator.fillChartPlaceholders(input, {
+            handle: 'sales', type: 'bar', title: 'Sales', data
+        });
+        const keyed = await PptxGenetator.fillChartPlaceholders(input, {
+            sales: { type: 'bar', title: { name: 'Sales' }, data }
+        });
+        const singleZip = await JSZip.loadAsync(single);
+        const keyedZip = await JSZip.loadAsync(keyed);
+        expect(await singleZip.file(editedPath).async('string')).toBe(await keyedZip.file(editedPath).async('string'));
+        const generatedChart = await singleZip.file('ppt/charts/chart4.xml').async('string');
+        expect(generatedChart).toContain('<a:t>Sales</a:t>');
+        await expect(PptxGenetator.fillChartPlaceholders(input, {
+            missing: { type: 'line', title: { name: 'Missing' }, data }
+        })).rejects.toThrow('Chart placeholders not found: missing');
+    });
+
     it('keeps named series and aligns chart formulas and caches with the embedded workbook', async () => {
         const gen = new PptxGenetator();
         await gen.createPresentation();
