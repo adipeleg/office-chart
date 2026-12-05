@@ -3,8 +3,10 @@
         "module": "commonjs",
         "moduleResolution": "node",
         "esModuleInterop": true,
+        "strict": true,
         "target": "es2015",
         "declaration": true,
+        "rootDir": "./lib",
         "outDir": "./dist"
     },
     "exclude": [

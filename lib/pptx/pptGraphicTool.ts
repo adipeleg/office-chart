@@ -9,7 +9,7 @@ export class PptGraphicTool {
         private xlsxGenerator: XlsxGenerator,
         private chartTool: ChartTool) { }
 
-    public writeTable = async (id: number, slide: any, data: any[][], opt: IPptTableOpt) => {
+    public writeTable = async (id: number, slide: any, data: any[][], opt?: IPptTableOpt) => {
         const slideWithTable = await this.xmlTool.readXml('ppt/slides/slide2.xml');
 
         const rowTemplate = slideWithTable['p:sld']['p:cSld']['p:spTree']['p:graphicFrame']['a:graphic']['a:graphicData']['a:tbl']['a:tr'][1];
@@ -18,16 +18,18 @@ export class PptGraphicTool {
         if (opt?.rowHeight) {
             rowTemplate.$.h = opt?.rowHeight;
         }
-        if (opt?.colWidth) {
+        const colWidth = opt?.colWidth;
+        if (colWidth) {
             const gridColVals = slideWithTable['p:sld']['p:cSld']['p:spTree']['p:graphicFrame']['a:graphic']['a:graphicData']['a:tbl']['a:tblGrid']['a:gridCol'];
-            gridColVals.forEach(col => {
-                col.$.w = opt.colWidth;
+            gridColVals.forEach((col: { $: { w: number } }) => {
+                col.$.w = colWidth;
             })
         }
 
         this.addLocationGraphicElements(slideWithTable, opt);
 
         const header = data.shift();
+        if (!header) throw new Error('A PowerPoint table requires a header row');
 
         const rows: any[] = [];
         rows.push(this.addRow(header, JSON.parse(JSON.stringify(rowTemplate)), colTemplate));
@@ -59,7 +61,7 @@ export class PptGraphicTool {
         return rowTemplate;
     }
 
-    private addLocationGraphicElements = (slide, opt: IPptTableOpt) => {
+    private addLocationGraphicElements = (slide: any, opt?: IPptTableOpt) => {
         const locationElement = slide['p:sld']['p:cSld']['p:spTree']['p:graphicFrame']['p:xfrm'];
         slide['p:sld']['p:cSld']['p:spTree']['p:graphicFrame']['p:xfrm'] = {
             'a:off': {
@@ -77,7 +79,7 @@ export class PptGraphicTool {
         }
     }
 
-    public addChart = async (slide, chartOpt: IPPTChartData, slideId: number) => {
+    public addChart = async (slide: any, chartOpt: IPPTChartData, slideId: number) => {
         const chartId = await this.writeChartParts(chartOpt);
 
         const slideWithChart = await this.xmlTool.readXml('ppt/slides/slide3.xml');
@@ -115,9 +117,9 @@ export class PptGraphicTool {
         return chartId;
     }
 
-    private buildData = (data: any[][] | IPPTChartDataVal[], namedSeries: boolean): any[][] => {
+    private buildData = (data: any[][] | IPPTChartDataVal[] | undefined, namedSeries: boolean): any[][] => {
         if (namedSeries) {
-            const dataAsTable = [];
+            const dataAsTable: any[][] = [];
             (data as IPPTChartDataVal[]).forEach((value: IPPTChartDataVal) => {
                 dataAsTable[0] = ['labels', ...value.labels];
                 dataAsTable.push([value.name, ...value.values])
@@ -139,7 +141,8 @@ export class PptGraphicTool {
 
     private addContentTypeChart = async (): Promise<number> => {
         const pptParts = await this.xmlTool.readXml('[Content_Types].xml');
-        const charts = pptParts['Types']['Override'].filter(part => {
+        const overrides: Array<{ $: { ContentType: string; PartName: string } }> = pptParts['Types']['Override'];
+        const charts = overrides.filter(part => {
             return part.$.ContentType === 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml'
         })
 

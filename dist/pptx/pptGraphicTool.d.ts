@@ -7,7 +7,7 @@ export declare class PptGraphicTool {
     private xlsxGenerator;
     private chartTool;
     constructor(xmlTool: XmlTool, xlsxGenerator: XlsxGenerator, chartTool: ChartTool);
-    writeTable: (id: number, slide: any, data: any[][], opt: IPptTableOpt) => Promise<void>;
+    writeTable: (id: number, slide: any, data: any[][], opt?: IPptTableOpt) => Promise<void>;
     private addRow;
     private addLocationGraphicElements;
     addChart: (slide: any, chartOpt: IPPTChartData, slideId: number) => Promise<void>;

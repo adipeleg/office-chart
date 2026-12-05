@@ -5,6 +5,7 @@ Create multiple worksheets or slides, add tables and charts, and save the result
 to a file or return a Buffer.
 
 You can also [fill chart placeholders in an existing PowerPoint deck](#fill-chart-placeholders-in-an-existing-deck).
+To generate workbooks and PowerPoint decks or fill placeholders from an MCP client, see the [local MCP server](https://github.com/adipeleg/office-chart/tree/master/mcp).
 
 | Format | Chart types |
 | --- | --- |

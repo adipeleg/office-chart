@@ -1,0 +1,27 @@
+{
+  "name": "office-chart-mcp",
+  "version": "0.1.0",
+  "description": "Create Excel workbooks and PowerPoint decks from an MCP client",
+  "type": "module",
+  "bin": {
+    "office-chart-mcp": "./server.mjs"
+  },
+  "files": ["server.mjs"],
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "office-chart": "^1.0.31",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "jszip": "^3.10.1"
+  },
+  "license": "MIT"
+}

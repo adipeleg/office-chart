@@ -6,7 +6,8 @@ export class PptTool {
 
     public addSlidePart = async (): Promise<number> => {
         const pptParts = await this.xmlTool.readXml('[Content_Types].xml');
-        const slides = pptParts['Types']['Override'].filter(part => {
+        const overrides: Array<{ $: { ContentType: string; PartName: string } }> = pptParts['Types']['Override'];
+        const slides = overrides.filter(part => {
             return part.$.ContentType === 'application/vnd.openxmlformats-officedocument.presentationml.slide+xml'
         })
 
@@ -87,7 +88,7 @@ export class PptTool {
 
     public removeTemplateSlide = async () => {
         const ppt = await this.xmlTool.readXml('ppt/presentation.xml');
-        ppt['p:presentation']['p:sldIdLst']['p:sldId'] = ppt['p:presentation']['p:sldIdLst']['p:sldId'].filter(slide => {
+        ppt['p:presentation']['p:sldIdLst']['p:sldId'] = ppt['p:presentation']['p:sldIdLst']['p:sldId'].filter((slide: { $: { 'r:id': string } }) => {
             return slide.$['r:id'] !== 'rId8' && slide.$['r:id'] !== 'rId9' && slide.$['r:id'] !== 'rId10' && slide.$['r:id'] !== 'rId11';
         })
 
@@ -103,9 +104,9 @@ export class PptTool {
         return resSlide;
     }
 
-    public addTitle = async (slide, id: number, text: string, opt?: ITextModel) => {
+    public addTitle = async (slide: any, id: number, text?: string | null, opt?: ITextModel) => {
         if (!text) {
-            slide['p:sld']['p:cSld']['p:spTree']['p:sp'] = slide['p:sld']['p:cSld']['p:spTree']['p:sp'].filter(it => {
+            slide['p:sld']['p:cSld']['p:spTree']['p:sp'] = slide['p:sld']['p:cSld']['p:spTree']['p:sp'].filter((it: { 'p:nvSpPr': { 'p:nvPr': { 'p:ph': { $: { type: string } } } } }) => {
                 return it['p:nvSpPr']['p:nvPr']['p:ph'].$.type !== 'ctrTitle';
             })
             return this.xmlTool.write(`ppt/slides/slide${id}.xml`, slide);
@@ -120,9 +121,9 @@ export class PptTool {
         return this.xmlTool.write(`ppt/slides/slide${id}.xml`, slide);
     }
 
-    public addSubTitle = async (slide, id: number, text: string, opt?: ITextModel) => {
+    public addSubTitle = async (slide: any, id: number, text?: string | null, opt?: ITextModel) => {
         if (!text) {
-            slide['p:sld']['p:cSld']['p:spTree']['p:sp'] = slide['p:sld']['p:cSld']['p:spTree']['p:sp'].filter(it => {
+            slide['p:sld']['p:cSld']['p:spTree']['p:sp'] = slide['p:sld']['p:cSld']['p:spTree']['p:sp'].filter((it: { 'p:nvSpPr': { 'p:nvPr': { 'p:ph': { $: { type: string } } } } }) => {
                 return it['p:nvSpPr']['p:nvPr']['p:ph'].$.type !== 'subTitle';
             })
 
@@ -137,7 +138,7 @@ export class PptTool {
         return this.xmlTool.write(`ppt/slides/slide${id}.xml`, slide);
     }
 
-    public addText = async (slide, id: number, text: string, opt?: ITextModel) => {
+    public addText = async (slide: any, id: number, text?: string | null, opt?: ITextModel) => {
         const copy = JSON.parse(JSON.stringify(slide['p:sld']['p:cSld']['p:spTree']['p:sp'][1]));
         copy['p:txBody']['a:p']['a:r']['a:t'] = text;
         this.addColorAndSize(copy, opt);
@@ -149,7 +150,7 @@ export class PptTool {
         return this.xmlTool.write(`ppt/slides/slide${id}.xml`, slide);
     }
 
-    private addColorAndSize = (data, opt: ITextModel) => {
+    private addColorAndSize = (data: any, opt?: ITextModel) => {
         data['p:txBody']['a:lstStyle'] = {
             'a:lvl1pPr': {
                 'a:defRPr': {

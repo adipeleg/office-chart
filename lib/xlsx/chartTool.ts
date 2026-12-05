@@ -2,6 +2,10 @@ import { ExcelChartAxisOptions, IData, IPPTChartData } from "./models/data.model
 import { XmlTool } from "../xmlTool";
 import { getColumnName, getColumnNumber } from "./xlsxTool";
 
+type ChartAxis = {
+    'c:axPos': { $: { val: string } };
+} & Partial<Record<'c:majorTickMark' | 'c:minorTickMark', { $: { val: string } }>>;
+
 export class ChartTool {
     private parts: any;
 
@@ -40,6 +44,9 @@ export class ChartTool {
         const columns = 'categoryLabels' in opt && opt.categoryLabels === 'column'
             ? this.getColumnRange(opt.range, opt.labels)
             : undefined;
+        const chartData = 'data' in opt && Object.prototype.hasOwnProperty.call(opt, 'data')
+            ? opt.data
+            : undefined;
         sheetName = `'${sheetName.replace(/'/g, "''")}'`;
         readChart['c:chartSpace']['c:chart']['c:title']['c:tx']['c:rich']['a:p']['a:r']['a:t'] = opt.title.name;
         const titleColor = this.getRgbColor(opt.title.color);
@@ -59,7 +66,7 @@ export class ChartTool {
         if (columns) {
             rowNum = String(columns.lastColumn - columns.firstColumn + 1);
         } else {
-            const range = /^\$?([A-Z]+)\$?([1-9]\d*)?:\$?([A-Z]+)\$?([1-9]\d*)$/i.exec(opt.range);
+            const range = /^\$?([A-Z]+)\$?([1-9]\d*)?:\$?([A-Z]+)\$?([1-9]\d*)$/i.exec(opt.range ?? '');
             if (!range) {
                 throw new Error('range is not right');
             }
@@ -71,7 +78,7 @@ export class ChartTool {
 
         const plotArea = readChart['c:chartSpace']['c:chart']['c:plotArea'];
         if ('axes' in opt && opt.axes) {
-            const axes = [].concat(plotArea['c:catAx'] || [], plotArea['c:valAx'] || []);
+            const axes: ChartAxis[] = ([] as ChartAxis[]).concat(plotArea['c:catAx'] || [], plotArea['c:valAx'] || []);
             for (const axis of axes) {
                 const position = axis['c:axPos'].$.val;
                 const options = position === 'b' || position === 't' ? opt.axes.x : opt.axes.y;
@@ -99,6 +106,7 @@ export class ChartTool {
         const lastColumnIndex = getColumnNumber(lastCol);
         const labelColumn = getColumnName(firstColumnIndex);
         for (let i = firstRow; i < parseInt(rowNum); i++) {
+            const seriesRow = chartData?.[i];
             const data = JSON.parse(JSON.stringify(ser));
             const { 'c:idx': idx, 'c:order': order, 'c:tx': tx, ...chartSeries } = data[0] || data;
             const d = { 'c:idx': idx, 'c:order': order, 'c:tx': tx, ...chartSeries };
@@ -121,9 +129,10 @@ export class ChartTool {
                 // default use 1 row for x axis
                 d['c:cat']['c:strRef']['c:f'] = sheetName + `!$${firstCol}$${firstRow}:$${lastCol}$${firstRow} `;
                 d['c:val']['c:numRef']['c:f'] = sheetName + `!$${firstCol}$${(i + 1)}:$${lastCol}$${(i + 1)}`;
-                if (opt.hasOwnProperty('data')) {
-                    d['c:cat']['c:strRef']['c:strCache'] = this.buildCache(opt['data'][0].slice(firstColumnIndex, lastColumnIndex));
-                    d['c:val']['c:numRef']['c:numCache'] = this.buildCache(opt['data'][i].slice(firstColumnIndex, lastColumnIndex));
+                const categoryRow = chartData?.[0];
+                if (Array.isArray(categoryRow) && Array.isArray(seriesRow)) {
+                    d['c:cat']['c:strRef']['c:strCache'] = this.buildCache(categoryRow.slice(firstColumnIndex, lastColumnIndex));
+                    d['c:val']['c:numRef']['c:numCache'] = this.buildCache(seriesRow.slice(firstColumnIndex, lastColumnIndex));
                 }
             } else {
                 d['c:xVal']['c:numRef']['c:f'] = sheetName + `!$${firstCol}$${firstRow}:$${lastCol}$${firstRow}`;
@@ -168,12 +177,12 @@ export class ChartTool {
                     }
                 }
 
-                if (opt.hasOwnProperty('data')) {
+                if (Array.isArray(seriesRow)) {
                     d['c:tx']['c:strRef']['c:strCache'] = {
                         'c:ptCount': { $: { val: 1 } },
                         'c:pt': {
                             $: { idx: 0 },
-                            'c:v': opt['data'][i][0]
+                            'c:v': seriesRow[0]
                         }
                     };
                 }
@@ -195,7 +204,7 @@ export class ChartTool {
         return readChart;
     }
 
-    private setTickMarks(axis: any, options: ExcelChartAxisOptions) {
+    private setTickMarks(axis: ChartAxis, options: ExcelChartAxisOptions) {
         const values = { none: 'none', inside: 'in', outside: 'out', cross: 'cross' };
         for (const key of ['majorTickMark', 'minorTickMark'] as const) {
             const setting = options[key];
@@ -211,7 +220,7 @@ export class ChartTool {
         return typeof color === 'string' ? /^#?([0-9A-F]{6})$/i.exec(color.trim())?.[1] : undefined;
     }
 
-    private getColumnRange(range: string, labels: boolean) {
+    private getColumnRange(range: string, labels?: boolean) {
         const match = /^\$?([A-Z]{1,3})\$?([1-9]\d*):\$?([A-Z]{1,3})\$?([1-9]\d*)$/i.exec(range);
         if (!match) {
             throw new Error('Column categories require a range such as A1:C4');
@@ -228,18 +237,13 @@ export class ChartTool {
         return { labelColumn: labelColumn.toUpperCase(), firstColumn, lastColumn, firstRow, firstDataRow, lastRow };
     }
 
-    private buildCache = (rowData: any[]) => {
-        const cache = { 'c:ptCount': { $: { val: `${rowData.length}` } } }
-        cache['c:pt'] = [];
-        for (let i = 0; i < rowData.length; i++) {
-            cache['c:pt'].push({
-                $: { idx: `${i}` },
-                'c:v': rowData[i]
-            })
-        }
-
-        return cache;
-    }
+    private buildCache = (rowData: unknown[]) => ({
+        'c:ptCount': { $: { val: String(rowData.length) } },
+        'c:pt': Array.from(rowData, (value, index) => ({
+            $: { idx: String(index) },
+            'c:v': value
+        }))
+    });
 
     private addDrawingRel = async (id: string) => {
         const drawRel = await this.xmlTool.readXml('xl/drawings/_rels/drawing2.xml.rels'); //add new chart rel
@@ -259,7 +263,7 @@ export class ChartTool {
 
     }
 
-    private addChartToDraw = async (id) => {
+    private addChartToDraw = async (id: string) => {
         const draw = await this.xmlTool.readXml('xl/drawings/drawing2.xml'); // add new chart draw
         draw['xdr:wsDr']['xdr:oneCellAnchor']['xdr:graphicFrame']['a:graphic']['a:graphicData']['c:chart'].$['r:id'] = 'rId' + id;
         return this.xmlTool.write(`xl/drawings/drawing${id}.xml`, draw);
@@ -282,7 +286,7 @@ export class ChartTool {
         return this.xmlTool.write(`xl/worksheets/_rels/sheet${id}.xml.rels`, draw);
     }
 
-    private addChartToSheet = async (sheet, id: string) => {
+    private addChartToSheet = async (sheet: { worksheet: { drawing?: { $: { 'r:id': string } } } }, id: string) => {
         sheet['worksheet']['drawing'] = {
             $: {
                 'r:id': "rId" + id

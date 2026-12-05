@@ -18,7 +18,7 @@ describe('create pptx', () => {
         const source = await JSZip.loadAsync(await deck.generate('', 'buffer'));
         const editedPath = `ppt/slides/slide${slide.id}.xml`;
         const untouchedPath = `ppt/slides/slide${untouched.id}.xml`;
-        const original = await source.file(editedPath).async('string');
+        const original = await source.file(editedPath)!.async('string');
         source.file(editedPath, original.replace('{{sales}}</a:t>', '{{sa</a:t></a:r><a:r><a:t>les}}</a:t>'));
         const input = await source.generateAsync({ type: 'nodebuffer' });
 
@@ -27,14 +27,14 @@ describe('create pptx', () => {
             { handle: 'costs', type: 'line', title: { name: 'Costs' }, data }
         ]);
         const result = await JSZip.loadAsync(output, { checkCRC32: true });
-        const edited = await result.file(editedPath).async('string');
+        const edited = await result.file(editedPath)!.async('string');
         expect(edited.match(/<p:graphicFrame>/g)).toHaveLength(3);
         expect(edited).not.toContain('{{');
         expect(edited).toMatch(/<a:off[^>]*x="1000"[^>]*y="2000"/);
         expect(edited).toMatch(/<a:ext[^>]*cx="3000000"[^>]*cy="2000000"/);
-        expect(await result.file(untouchedPath).async('string')).toBe(await source.file(untouchedPath).async('string'));
-        expect(await result.file('ppt/charts/chart3.xml').async('string')).toBe(await source.file('ppt/charts/chart3.xml').async('string'));
-        const rels = await result.file(`ppt/slides/_rels/slide${slide.id}.xml.rels`).async('string');
+        expect(await result.file(untouchedPath)!.async('string')).toBe(await source.file(untouchedPath)!.async('string'));
+        expect(await result.file('ppt/charts/chart3.xml')!.async('string')).toBe(await source.file('ppt/charts/chart3.xml')!.async('string'));
+        const rels = await result.file(`ppt/slides/_rels/slide${slide.id}.xml.rels`)!.async('string');
         for (const id of [4, 5]) {
             expect(edited).toContain(`r:id="rIdChart${id}"`);
             expect(rels).toContain(`Target="../charts/chart${id}.xml"`);
@@ -48,8 +48,8 @@ describe('create pptx', () => {
         });
         const singleZip = await JSZip.loadAsync(single);
         const keyedZip = await JSZip.loadAsync(keyed);
-        expect(await singleZip.file(editedPath).async('string')).toBe(await keyedZip.file(editedPath).async('string'));
-        const generatedChart = await singleZip.file('ppt/charts/chart4.xml').async('string');
+        expect(await singleZip.file(editedPath)!.async('string')).toBe(await keyedZip.file(editedPath)!.async('string'));
+        const generatedChart = await singleZip.file('ppt/charts/chart4.xml')!.async('string');
         expect(generatedChart).toContain('<a:t>Sales</a:t>');
         await expect(PptxGenetator.fillChartPlaceholders(input, {
             missing: { type: 'line', title: { name: 'Missing' }, data }
@@ -75,8 +75,8 @@ describe('create pptx', () => {
         });
 
         const zip = await JSZip.loadAsync(await gen.generate('', 'buffer'));
-        const namedChart = await zip.file('ppt/charts/chart3.xml').async('string');
-        const wideChart = await zip.file('ppt/charts/chart4.xml').async('string');
+        const namedChart = await zip.file('ppt/charts/chart3.xml')!.async('string');
+        const wideChart = await zip.file('ppt/charts/chart4.xml')!.async('string');
         const readSeries = async (xml: string, type: string) => {
             const chart = await parseStringPromise(xml, { explicitArray: false });
             return chart['c:chartSpace']['c:chart']['c:plotArea'][type]['c:ser'];
@@ -85,12 +85,12 @@ describe('create pptx', () => {
         const wideSeries = await readSeries(wideChart, 'c:barChart');
         expect(namedSeries['c:tx']['c:strRef']['c:strCache']['c:pt']['c:v']).toBe('Sales');
         expect(namedSeries['c:val']['c:numRef']['c:f']).toBe("'chart3'!$B$2:$C$2");
-        expect(namedSeries['c:val']['c:numRef']['c:numCache']['c:pt'].map(point => point['c:v'])).toEqual(['0', '-2.5']);
+        expect(namedSeries['c:val']['c:numRef']['c:numCache']['c:pt'].map((point: { 'c:v': string }) => point['c:v'])).toEqual(['0', '-2.5']);
         expect(wideSeries['c:val']['c:numRef']['c:f']).toBe("'chart4'!$A$2:$AB$2");
-        expect(wideSeries['c:val']['c:numRef']['c:numCache']['c:pt'].map(point => Number(point['c:v'])))
+        expect(wideSeries['c:val']['c:numRef']['c:numCache']['c:pt'].map((point: { 'c:v': string }) => Number(point['c:v'])))
             .toEqual(Array.from({ length: 28 }, (_, index) => index));
-        const embedded = await JSZip.loadAsync(await zip.file('ppt/embeddings/Microsoft_Excel_Sheet4.xlsx').async('nodebuffer'));
-        const worksheet = await embedded.file('xl/worksheets/sheet9.xml').async('string');
+        const embedded = await JSZip.loadAsync(await zip.file('ppt/embeddings/Microsoft_Excel_Sheet4.xlsx')!.async('nodebuffer'));
+        const worksheet = await embedded.file('xl/worksheets/sheet9.xml')!.async('string');
         expect(worksheet).toMatch(/r="AB2"[^>]*>\s*<v>27<\/v>/);
     });
 

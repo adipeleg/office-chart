@@ -18,9 +18,9 @@ describe('check xlsxGenerator', () => {
         });
 
         const zip = await JSZip.loadAsync(await gen.generate('', 'buffer'));
-        const chart = await zip.file(`xl/charts/chart${sheet.id}.xml`).async('string');
+        const chart = await zip.file(`xl/charts/chart${sheet.id}.xml`)!.async('string');
         for (const [position, major, minor] of [['b', 'out', 'none'], ['l', 'cross', 'in']]) {
-            const axis = chart.match(new RegExp(`<c:axPos val="${position}"/>[\\s\\S]*?</c:(?:catAx|valAx)>`))[0];
+            const axis = chart.match(new RegExp(`<c:axPos val="${position}"/>[\\s\\S]*?</c:(?:catAx|valAx)>`))?.[0];
             expect(axis).toContain(`<c:majorTickMark val="${major}"/>`);
             expect(axis).toContain(`<c:minorTickMark val="${minor}"/>`);
         }
@@ -47,7 +47,7 @@ describe('check xlsxGenerator', () => {
         await expect(sheet.mergeCells('XFD1:XFE1')).rejects.toThrow('Invalid merge range');
 
         const zip = await JSZip.loadAsync(await gen.generate('', 'buffer'));
-        const worksheet = await zip.file(`xl/worksheets/sheet${sheet.id}.xml`).async('string');
+        const worksheet = await zip.file(`xl/worksheets/sheet${sheet.id}.xml`)!.async('string');
         expect(worksheet).toContain('<mergeCells count="2">');
         expect(worksheet).toContain('<mergeCell ref="A1:C1"/>');
         expect(worksheet).toContain('<mergeCell ref="A5:A6"/>');
@@ -76,7 +76,7 @@ describe('check xlsxGenerator', () => {
         });
 
         const zip = await JSZip.loadAsync(await gen.generate('', 'buffer'));
-        const chart = await zip.file(`xl/charts/chart${sheet.id}.xml`).async('string');
+        const chart = await zip.file(`xl/charts/chart${sheet.id}.xml`)!.async('string');
         expect(chart.match(/<c:ser>/g)).toHaveLength(2);
         expect(chart).toContain("'Offset'!$B$12:$C$12");
         expect(chart).toContain("'Offset'!$B$14:$C$14");
@@ -101,8 +101,8 @@ describe('check xlsxGenerator', () => {
         });
 
         const zip = await JSZip.loadAsync(await gen.generate('', 'buffer'));
-        const chart = await zip.file(`xl/charts/chart${sheet.id}.xml`).async('string');
-        const drawingRelationships = await zip.file(`xl/drawings/_rels/drawing${sheet.id}.xml.rels`).async('string');
+        const chart = await zip.file(`xl/charts/chart${sheet.id}.xml`)!.async('string');
+        const drawingRelationships = await zip.file(`xl/drawings/_rels/drawing${sheet.id}.xml.rels`)!.async('string');
         expect(drawingRelationships).toContain(`Target="../charts/chart${sheet.id}.xml"`);
         expect(chart).toContain("'Graphs'!$A$2:$U$2");
         expect(chart).toContain('val="8ab4f8"');
@@ -136,8 +136,8 @@ describe('check xlsxGenerator', () => {
         });
 
         const zip = await JSZip.loadAsync(await gen.generate('', 'buffer'));
-        const columnChart = await zip.file(`xl/charts/chart${columns.id}.xml`).async('string');
-        const rowChart = await zip.file(`xl/charts/chart${rows.id}.xml`).async('string');
+        const columnChart = await zip.file(`xl/charts/chart${columns.id}.xml`)!.async('string');
+        const rowChart = await zip.file(`xl/charts/chart${rows.id}.xml`)!.async('string');
         expect(columnChart).toContain("'Column''s data'!$A$2:$A$3");
         expect(columnChart).toContain("'Column''s data'!$B$2:$B$3");
         expect(columnChart).toContain("'Column''s data'!$C$2:$C$3");
@@ -164,8 +164,8 @@ describe('check xlsxGenerator', () => {
         });
 
         const zip = await JSZip.loadAsync(await gen.generate('', 'buffer'));
-        const chart = await zip.file(`xl/charts/chart${sheet.id}.xml`).async('string');
-        const worksheet = await zip.file(`xl/worksheets/sheet${sheet.id}.xml`).async('string');
+        const chart = await zip.file(`xl/charts/chart${sheet.id}.xml`)!.async('string');
+        const worksheet = await zip.file(`xl/worksheets/sheet${sheet.id}.xml`)!.async('string');
         expect(chart).toMatch(/<c:xVal>\s*<c:numRef>\s*<c:f>'Points'!\$Z\$12:\$Z\$13<\/c:f>/);
         expect(chart).toMatch(/<c:yVal>\s*<c:numRef>\s*<c:f>'Points'!\$AA\$12:\$AA\$13<\/c:f>/);
         expect(worksheet).toContain('r="Z12"');

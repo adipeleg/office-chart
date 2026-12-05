@@ -60,7 +60,7 @@ export class XlsxTool {
     public removeTemplateSheets = async () => {
         const wb = await this.xmlTool.readXml('xl/workbook.xml');
 
-        wb.workbook.sheets.sheet = wb.workbook.sheets.sheet.filter(it => {
+        wb.workbook.sheets.sheet = wb.workbook.sheets.sheet.filter((it: { $: { name: string } }) => {
             return 'SheetTemplate' !== it.$.name.toString() &&
                 'barTemplate' !== it.$.name.toString() &&
                 'lineTemplate' !== it.$.name.toString() &&
@@ -75,6 +75,7 @@ export class XlsxTool {
         const sheetWithTable = await this.xmlTool.readXml('xl/worksheets/sheet2.xml');
         const rowTemplate = sheetWithTable.worksheet.sheetData.row[0];
         const header = data.shift();
+        if (!header) throw new Error('A worksheet table requires a header row');
 
         const rows: any[] = [];
         rows.push(this.addRow(header, JSON.parse(JSON.stringify(rowTemplate)), 1));
@@ -148,7 +149,7 @@ export class XlsxTool {
         const cols: any[] = [];
         rowData.forEach((data, col) => {
             const type = typeof data === 'string' ? 's' : '';
-            const c = { '$': { r: getColumnName(col + 1) + index, s: '1' }, v: data }
+            const c: { $: { r: string; s: string; t?: string }; v: unknown } = { '$': { r: getColumnName(col + 1) + index, s: '1' }, v: data }
             if (type === 's') {
                 c.$['t'] = 'str';
             }
@@ -164,7 +165,7 @@ export class XlsxTool {
         data.forEach(row => {
             row.forEach(element => {
                 if (typeof element === 'string') {
-                    const inside = str['sst']['si'].find(it => {
+                    const inside = str['sst']['si'].find((it: { t?: string }) => {
                         return it.t === element;
                     })
                     if (!inside) {

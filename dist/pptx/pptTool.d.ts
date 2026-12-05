@@ -9,8 +9,8 @@ export declare class PptTool {
     private addSlideToPPT;
     removeTemplateSlide: () => Promise<void>;
     createSlide: (id: number) => Promise<any>;
-    addTitle: (slide: any, id: number, text: string, opt?: ITextModel) => Promise<void>;
-    addSubTitle: (slide: any, id: number, text: string, opt?: ITextModel) => Promise<void>;
-    addText: (slide: any, id: number, text: string, opt?: ITextModel) => Promise<void>;
+    addTitle: (slide: any, id: number, text?: string | null, opt?: ITextModel) => Promise<void>;
+    addSubTitle: (slide: any, id: number, text?: string | null, opt?: ITextModel) => Promise<void>;
+    addText: (slide: any, id: number, text?: string | null, opt?: ITextModel) => Promise<void>;
     private addColorAndSize;
 }

@@ -8,6 +8,7 @@ export declare class XmlTool {
     constructor();
     getZip: () => JSZip;
     readOriginal: (type: "xlsx" | "pptx") => Promise<void>;
+    private getPart;
     readXml: (file: string) => Promise<any>;
     readXml2: (file: string) => Promise<any>;
     write: (filename: string, data: any) => Promise<void>;

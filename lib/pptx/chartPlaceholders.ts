@@ -15,9 +15,9 @@ const packageRelNs = 'http://schemas.openxmlformats.org/package/2006/relationshi
 const contentTypesNs = 'http://schemas.openxmlformats.org/package/2006/content-types';
 
 function chartTargets(charts: PptxChartPlaceholderInput): Map<string, Omit<IPPTChartData, 'location'>> {
-    const definitions: readonly PptxChartPlaceholder[] = Array.isArray(charts)
+    const definitions: readonly PptxChartPlaceholder[] | undefined = Array.isArray(charts)
         ? charts
-        : typeof charts['handle'] === 'string' ? [charts as PptxChartPlaceholder] : undefined;
+        : 'handle' in charts && typeof charts.handle === 'string' ? [charts as PptxChartPlaceholder] : undefined;
     if (!definitions) return new Map(Object.entries(charts));
 
     const targets = new Map<string, Omit<IPPTChartData, 'location'>>();
@@ -62,8 +62,8 @@ function chartFrame(shape: Element, name: string, relationshipId: string): Eleme
     const y = offset?.getAttribute('y');
     const cx = size?.getAttribute('cx');
     const cy = size?.getAttribute('cy');
-    if (!id || !/^-?\d+$/.test(x || '') || !/^-?\d+$/.test(y || '') ||
-        !/^[1-9]\d*$/.test(cx || '') || !/^[1-9]\d*$/.test(cy || '')) {
+    if (!id || !x || !y || !cx || !cy || !/^-?\d+$/.test(x) || !/^-?\d+$/.test(y) ||
+        !/^[1-9]\d*$/.test(cx) || !/^[1-9]\d*$/.test(cy)) {
         throw new Error(`Chart placeholder "{{${name}}}" needs an explicitly positioned text box with a nonzero size`);
     }
 
@@ -126,11 +126,17 @@ export async function fillChartPlaceholders(input: string | Buffer, charts: Pptx
         const part = target.startsWith('/') ? target.slice(1) : path.join(path.dirname(presentationPart), target);
         const document = await read(part);
         const tree = document.getElementsByTagNameNS(presentationNs, 'spTree').item(0);
-        const shapes = tree ? children(tree, presentationNs, 'sp') : [];
-        const placeholders = shapes.map(shape => ({ shape, name: markerName(shape) }))
-            .filter(({ name }) => name !== undefined && targets.has(name));
+        if (!tree) continue;
+        const shapes = children(tree, presentationNs, 'sp');
+        const placeholders = [];
+        for (const shape of shapes) {
+            const name = markerName(shape);
+            const options = name === undefined ? undefined : targets.get(name);
+            if (name === undefined || !options) continue;
+            placeholders.push({ shape, name, options, tree });
+            remaining.delete(name);
+        }
         if (placeholders.length) matches.push({ part, document, placeholders });
-        for (const { name } of placeholders) remaining.delete(name);
     }
 
     if (remaining.size) throw new Error(`Chart placeholders not found: ${Array.from(remaining).join(', ')}`);
@@ -151,7 +157,7 @@ export async function fillChartPlaceholders(input: string | Buffer, charts: Pptx
             : parser.parseFromString(`<Relationships xmlns="${packageRelNs}"/>`, 'application/xml');
         const relationshipIds = new Set(children(relationships.documentElement, packageRelNs, 'Relationship')
             .map(rel => rel.getAttribute('Id')));
-        for (const { shape, name } of placeholders) {
+        for (const { shape, name, options, tree } of placeholders) {
             let chartPart: string;
             let embeddingPart: string;
             let relationshipId: string;
@@ -165,7 +171,6 @@ export async function fillChartPlaceholders(input: string | Buffer, charts: Pptx
                 registeredParts.has('/' + chartPart) || registeredParts.has('/' + embeddingPart) ||
                 relationshipIds.has(relationshipId));
             const frame = chartFrame(shape, name, relationshipId);
-            const options = targets.get(name);
             if (options.type !== 'line' && options.type !== 'bar') {
                 throw new Error(`Unsupported PowerPoint chart type for "{{${name}}}"`);
             }
@@ -183,7 +188,7 @@ export async function fillChartPlaceholders(input: string | Buffer, charts: Pptx
                 Type: `${officeRelNs}/chart`,
                 Target: path.relative(path.dirname(part), chartPart)
             });
-            shape.parentNode.replaceChild(frame, shape);
+            tree.replaceChild(frame, shape);
         }
         zip.file(part, serialize(document));
         zip.file(relPart, serialize(relationships));

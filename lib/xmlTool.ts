@@ -34,14 +34,20 @@ export class XmlTool {
         }));
     }
 
+    private getPart(file: string): JSZip.JSZipObject {
+        const part = this.zip.file(file);
+        if (!part) throw new Error(`Office package is missing ${file}`);
+        return part;
+    }
+
     public readXml = async (file: string) => {
-        return this.zip.file(file).async('string').then(data => {
+        return this.getPart(file).async('string').then(data => {
             return this.parser.parseStringPromise(data);
         })
     }
 
     public readXml2 = async (file: string) => {
-        return this.zip.file(file).async('arraybuffer').then(data => {
+        return this.getPart(file).async('arraybuffer').then(data => {
             return this.parser.parseStringPromise(data);
         })
     }
