@@ -1,6 +1,7 @@
 import { ChartTool } from './../xlsx/chartTool';
 import { XlsxGenerator } from './../xlsx/xlsxGenerator';
-import { IData, IPPTChartData, IPPTChartDataVal, IPptTableOpt } from './../xlsx/models/data.model';
+import { getColumnName } from '../xlsx/xlsxTool';
+import { IPPTChartData, IPPTChartDataVal, IPptTableOpt } from './../xlsx/models/data.model';
 import { XmlTool } from "../xmlTool";
 
 export class PptGraphicTool {
@@ -77,17 +78,25 @@ export class PptGraphicTool {
     }
 
     public addChart = async (slide, chartOpt: IPPTChartData, slideId: number) => {
-        const data = JSON.parse(JSON.stringify(this.buildData(chartOpt.data)));
-        chartOpt.data = JSON.parse(JSON.stringify(data));
-        chartOpt.labels = data[0].hasOwnProperty('values') ? true : chartOpt.labels;
-
-        chartOpt.range = `B1:${this.getColName(data[0].length - 1)}${data.length}`;
+        const namedSeries = !!chartOpt.data?.length && !Array.isArray(chartOpt.data[0]);
+        const data = this.buildData(chartOpt.data, namedSeries);
+        const labels = chartOpt.labels ?? namedSeries;
+        const firstColumn = labels || namedSeries ? 'B' : 'A';
+        if (data.length < 2 || data[0].length < (firstColumn === 'B' ? 2 : 1)) {
+            throw new Error('PowerPoint charts require categories and at least one series of values');
+        }
+        const options = {
+            ...chartOpt,
+            data,
+            labels,
+            range: `${firstColumn}1:${getColumnName(data[0].length)}${data.length}`
+        };
 
         const chartId = await this.addContentTypeChart();
         await this.addChartRef(chartId);
-        await this.createXlsxWithTableAndChart(data, chartId);
+        await this.createXlsxWithTableAndChart(data.slice(), chartId);
 
-        await this.buildChart(chartOpt, chartId);
+        await this.buildChart(options, chartId);
 
         const slideWithChart = await this.xmlTool.readXml('ppt/slides/slide3.xml');
 
@@ -105,8 +114,8 @@ export class PptGraphicTool {
 
     }
 
-    private buildData = (data: any[][] | IPPTChartDataVal[]): any[][] => {
-        if (data && data[0] && data[0].hasOwnProperty('values')) {
+    private buildData = (data: any[][] | IPPTChartDataVal[], namedSeries: boolean): any[][] => {
+        if (namedSeries) {
             const dataAsTable = [];
             (data as IPPTChartDataVal[]).forEach((value: IPPTChartDataVal) => {
                 dataAsTable[0] = ['labels', ...value.labels];
@@ -116,7 +125,7 @@ export class PptGraphicTool {
             return dataAsTable;
         }
 
-        return data as any[][];
+        return (data as any[][]) || [];
     }
 
     private buildChart = async (chartOpt: IPPTChartData, chartId: number) => {
@@ -194,11 +203,6 @@ export class PptGraphicTool {
         const bf = await this.xlsxGenerator.generate('', 'buffer');
 
         this.xmlTool.writeBuffer(`ppt/embeddings/Microsoft_Excel_Sheet${chartId}.xlsx`, bf);
-    }
-
-    private getColName = (n: number) => {
-        var abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        return abc[n] || abc[n % 26];
     }
 
 }

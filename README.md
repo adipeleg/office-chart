@@ -1,151 +1,123 @@
-# Create XLSX and PPTX with multi worksheets and charts
+# office-chart
 
-#
+Generate Excel workbooks and PowerPoint decks with editable charts from Node.js.
+Create multiple worksheets or slides, add tables and charts, and save the result
+to a file or return a Buffer.
 
-Node.js excel chart builder
+| Format | Chart types |
+| --- | --- |
+| Excel (`.xlsx`) | Line, column (`type: "bar"`), pie, scatter |
+| PowerPoint (`.pptx`) | Line, column (`type: "bar"`) |
 
-## Quick start
+## Install
 
-Install
-
-```bash
+```sh
 npm install office-chart
 ```
 
-Generate xlsx and write chart to file
+The following examples use ES modules. Save either example as an `.mjs` file
+and run it with Node.js. The package also supports CommonJS `require()` and
+includes TypeScript declarations.
+
+## Excel
 
 ```js
-import { IData } from "office-chart";
 import { XlsxGenerator } from "office-chart";
 
-const gen = new XlsxGenerator();
+const workbook = new XlsxGenerator();
+await workbook.createWorkbook();
 
-await gen.createWorkbook();
+const sheet = await workbook.createWorksheet("Sales");
+await sheet.addTable([
+  ["Region", "January", "February"],
+  ["North", 12, 18],
+  ["South", 9, 14],
+]);
 
-const sheet1 = await gen.createWorksheet("sheet1");
+await sheet.addChart({
+  type: "bar",
+  title: { name: "Sales by region" },
+  range: "A1:C3",
+  categoryLabels: "column",
+  labels: true,
+  rgbColors: ["4477AA", "EE6677"],
+});
 
-const sheet2 = await gen.createWorksheet("sheetWithChart2");
-
-const header = ["h", "b", "c", "d"];
-const row1 = ["label1", 2, 3, 4];
-const row2 = ["label2", 5, 6, 7];
-
-await sheet2.addTable([header, row1, row2]);
-
-const opt: IData = {
-  title: {
-    name: "testChart line",
-    color: "8ab4f8",
-    size: 5000,
-  },
-  range: "B1:D3",
-  type: "line",
-  rgbColors: ["8ab4f8", "ff7769"],
-  labels: true, //table contains labels
-  marker: {
-    size: 4,
-    shape: "square", //marker shapes, can be circle, diamond, star
-  },
-  lineWidth: 20000,
-};
-
-await sheet2.addChart(opt);
-
-const sheet3 = await gen.createWorksheet("sheet3");
-
-await gen.generate(__dirname + "/test", "file");
-// you can also generate buffer
+await workbook.generate("sales", "file");
 ```
 
-#
+This saves `sales.xlsx` with North and South on the category axis and one
+series for each month.
 
-Generate ppt with slides and text
+- **Column layout** uses the first column of the selected range for categories
+  and each remaining column as a series. With `labels: true`, the first row
+  names the series. Omit `labels` when the range starts with data.
+- **Row layout** is the default when you omit `categoryLabels`. With the same
+  table, use `range: "B1:C3"` and `labels: true` to plot January and February
+  as categories and North and South as series. The series names come from the
+  column immediately to the left of the selected range. A range starting in
+  column A uses Excel’s default series names.
 
-#
+For scatter charts, use numeric X values in the category row or column. To add
+another sheet, call `createWorksheet()` again before generating the workbook.
+
+## PowerPoint
 
 ```js
 import { PptxGenetator } from "office-chart";
-import { IPPTChartData } from "office-chart/dist/xlsx/models/data.model";
 
-const gen = new PptxGenetator();
+const presentation = new PptxGenetator();
+await presentation.createPresentation();
 
-await gen.createPresentation();
+const summary = await presentation.createSlide();
+await summary.addTitle("Monthly sales");
+await summary.addSubTitle("January and February");
+await summary.addTable([
+  ["Region", "January", "February"],
+  ["North", 12, 18],
+  ["South", 9, 14],
+]);
 
-const slide = await gen.createSlide();
-
-slide.addTitle("this is title", {
-  x: "0",
-  y: "0",
-  color: "FF0000",
-  size: 4000,
-});
-
-slide.addSubTitle("this is subtitle");
-
-slide.addText("this is text", {
-  color: "FF0000",
-});
-
-const header = ["h", "b", "c", "d"];
-const row1 = ["label1", 2, 3, 4];
-const row2 = ["label2", 5, 6, 7];
-
-await slide.addTable([header, row1, row2], {
-  x: "1000", // left
-  y: "1000", // top
-  colWidth: 1081250,
-  rowHeight: 1059279,
-});
-
-const opt: IPPTChartData = {
-  title: {
-    name: "testChart line",
-    color: "8ab4f8",
-    size: 3000,
-  },
+const chartSlide = await presentation.createSlide();
+await chartSlide.addChart({
   type: "line",
-  data: [header, row1, row2], // can also be:
-  // [
-  //       {
-  //           name: 'lab1 test', //label
-  //           values: [1, 2, 3, 4, 5], //yvalues
-  //           labels: ['h', 'b', 'c', 'd', 'e'] //xvalue
-  //       }, {
-  //           name: 'lab2 test',
-  //           values: [4, 5, 6, 7, 8],
-  //           labels: ['h', 'b', 'c', 'd', 'e']
-  //       }, {
-  //           name: 'lab3 test',
-  //           values: [9, 1, 2, 4, 10],
-  //           labels: ['h', 'b', 'c', 'd', 'e']
-  //       }
-  //   ]
-  rgbColors: ["8ab4f8", "ff7769"],
-  lineWidth: 20000,
-  marker: {
-    shape: "circle",
-    size: 4,
-  },
-  labels: true,
-};
+  title: { name: "Sales by month" },
+  data: [
+    { name: "North", labels: ["January", "February"], values: [12, 18] },
+    { name: "South", labels: ["January", "February"], values: [9, 14] },
+  ],
+  marker: { shape: "circle", size: 4 },
+});
 
-const slide2 = await gen.createSlide();
-
-await slide2.addChart(opt);
-await slide2.addTitle(null); //remove title
-await slide2.addSubTitle(null); //remove subtitle
-
-await gen.generate(__dirname + "/test2", "file");
+await presentation.generate("sales-report", "file");
 ```
 
-#### This is an open source project, you can contribute by going to: https://github.com/adipeleg/office-chart.
-#### This is a npm package you are welcome to use: https://www.npmjs.com/package/office-chart 
-#
+This saves `sales-report.pptx` with a table on one slide and an editable chart
+on the next. Use the exported name `PptxGenetator` exactly as shown.
 
-#### currently only column, line, pie and scatter charts are supported in Xlsx.
+PowerPoint charts also accept a two-dimensional array in `data`. The first
+row supplies the categories and each remaining row supplies a series. Use
+`labels: true` when the first cell of each series row contains its name, as in
+the summary table above.
 
-#### currently only column, line chart are supported in PPTX.
+## Output and formatting
 
-#
+- Pass a base filename to `generate(name, "file")`. The generator adds the
+  appropriate extension.
+- Use `await generator.generate("", "buffer")` to get a Node.js Buffer.
+- Set `title.color` and `rgbColors` with six-digit RGB hex values such as
+  `"4477AA"`. Invalid color values fall back to the template color.
 
-#### Enjoy and don't forget to add a star :)
+## Build from source
+
+```sh
+npm ci
+npm test -- --runInBand
+npm run build
+```
+
+The build compiles TypeScript and copies the Excel and PowerPoint templates into
+`dist/`. The `prepare` script runs it when npm installs from Git or packs a
+release.
+
+The package is licensed under MIT.

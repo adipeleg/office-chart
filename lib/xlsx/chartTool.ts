@@ -1,5 +1,6 @@
 import { IData, IPPTChartData } from "./models/data.model";
 import { XmlTool } from "../xmlTool";
+import { getColumnName } from "./xlsxTool";
 
 export class ChartTool {
     private parts: any;
@@ -36,10 +37,14 @@ export class ChartTool {
     }
 
     public buildChart = (readChart: any, opt: IData | IPPTChartData, sheetName: string) => {
-        sheetName = `'${sheetName}'`;
+        const columns = 'categoryLabels' in opt && opt.categoryLabels === 'column'
+            ? this.getColumnRange(opt.range, opt.labels)
+            : undefined;
+        sheetName = `'${sheetName.replace(/'/g, "''")}'`;
         readChart['c:chartSpace']['c:chart']['c:title']['c:tx']['c:rich']['a:p']['a:r']['a:t'] = opt.title.name;
-        if (opt.title.color) {
-            readChart['c:chartSpace']['c:chart']['c:title']['c:tx']['c:rich']['a:p']['a:r']['a:rPr']['a:solidFill']['a:srgbClr'].$.val = opt.title.color
+        const titleColor = this.getRgbColor(opt.title.color);
+        if (titleColor) {
+            readChart['c:chartSpace']['c:chart']['c:title']['c:tx']['c:rich']['a:p']['a:r']['a:rPr']['a:solidFill']['a:srgbClr'].$.val = titleColor;
         }
         if (opt.title.size) {
             readChart['c:chartSpace']['c:chart']['c:title']['c:tx']['c:rich']['a:p']['a:r']['a:rPr'].$.sz = opt.title.size;
@@ -51,27 +56,17 @@ export class ChartTool {
         let firstRow = 1;
         let lastCol = '';
         let firstCol = '';
-        try {
-            const splitRange: string[] = opt.range.split(':');
-            Array.from(splitRange[0]).forEach(letter => {
-                const notNumCheck = isNaN(parseInt(letter));
-                if (notNumCheck) {
-                    firstCol += letter
-                } else {
-                    firstRow = parseInt(letter)
-                }
-            })
-            Array.from(splitRange[1]).forEach(letter => {
-                const letterNum = parseInt(letter);
-                if (isNaN(letterNum)) {
-                    lastCol += letter
-                } else {
-                    rowNum += letter
-                }
-            })
-        } catch {
-            console.log('range is not right');
-            throw Error('range is not right');
+        if (columns) {
+            rowNum = String(columns.lastColumn - columns.firstColumn + 1);
+        } else {
+            const range = /^\$?([A-Z]+)\$?([1-9]\d*)?:\$?([A-Z]+)\$?([1-9]\d*)$/i.exec(opt.range);
+            if (!range) {
+                throw new Error('range is not right');
+            }
+            firstCol = range[1].toUpperCase();
+            firstRow = Number(range[2] || 1);
+            lastCol = range[3].toUpperCase();
+            rowNum = range[4];
         }
 
         const ser = { ...readChart['c:chartSpace']['c:chart']['c:plotArea'][chartType]['c:ser'] };
@@ -83,33 +78,49 @@ export class ChartTool {
             readChart['c:chartSpace']['c:chart']['c:plotArea']['c:catAx']['c:title']['c:tx']['c:rich']['a:p']['a:r']['a:t'] = ''
         } 
 
+        const firstColumnIndex = this.getColumnNumber(firstCol) - 1;
+        const lastColumnIndex = this.getColumnNumber(lastCol);
+        const labelColumn = getColumnName(firstColumnIndex);
         for (let i = firstRow; i < parseInt(rowNum); i++) {
             const data = JSON.parse(JSON.stringify(ser));
-            let d = data[0] || data;
+            const { 'c:idx': idx, 'c:order': order, 'c:tx': tx, ...chartSeries } = data[0] || data;
+            const d = { 'c:idx': idx, 'c:order': order, 'c:tx': tx, ...chartSeries };
 
             d['c:idx'] = { $: { val: i - 1 } };
             d['c:order'] = { $: { val: i - 1 } };
 
-            if (opt.type !== 'scatter') {
+            if (columns) {
+                const valueColumn = getColumnName(columns.firstColumn + i);
+                const categories = sheetName + `!$${columns.labelColumn}$${columns.firstDataRow}:$${columns.labelColumn}$${columns.lastRow}`;
+                const values = sheetName + `!$${valueColumn}$${columns.firstDataRow}:$${valueColumn}$${columns.lastRow}`;
+                if (opt.type === 'scatter') {
+                    d['c:xVal'] = { 'c:numRef': { 'c:f': categories } };
+                    d['c:yVal'] = { 'c:numRef': { 'c:f': values } };
+                } else {
+                    d['c:cat'] = { 'c:strRef': { 'c:f': categories } };
+                    d['c:val'] = { 'c:numRef': { 'c:f': values } };
+                }
+            } else if (opt.type !== 'scatter') {
                 // default use 1 row for x axis
                 d['c:cat']['c:strRef']['c:f'] = sheetName + `!$${firstCol}$${firstRow}:$${lastCol}$${firstRow} `;
                 d['c:val']['c:numRef']['c:f'] = sheetName + `!$${firstCol}$${(i + 1)}:$${lastCol}$${(i + 1)}`;
                 if (opt.hasOwnProperty('data')) {
-                    d['c:cat']['c:strRef']['c:strCache'] = this.buildCache(opt['data'][0], opt.labels);
-                    d['c:val']['c:numRef']['c:numCache'] = this.buildCache(opt['data'][i], opt.labels);
+                    d['c:cat']['c:strRef']['c:strCache'] = this.buildCache(opt['data'][0].slice(firstColumnIndex, lastColumnIndex));
+                    d['c:val']['c:numRef']['c:numCache'] = this.buildCache(opt['data'][i].slice(firstColumnIndex, lastColumnIndex));
                 }
             } else {
-                d['c:xVal']['c:numRef']['c:f'] = sheetName + `!$${firstCol}$1:$${lastCol}$1`;
+                d['c:xVal']['c:numRef']['c:f'] = sheetName + `!$${firstCol}$${firstRow}:$${lastCol}$${firstRow}`;
                 d['c:yVal']['c:numRef']['c:f'] = sheetName + `!$${firstCol}$${(i + 1)}:$${lastCol}$${(i + 1)}`;
             }
 
-            if (opt.rgbColors && opt.rgbColors[i - 1] && (opt.type === 'line' || opt.type === 'bar')) {
-                d['c:spPr']['a:ln']['a:solidFill']['a:srgbClr'].$.val = opt.rgbColors[i - 1];
+            const seriesColor = this.getRgbColor(opt.rgbColors?.[i - 1]);
+            if (seriesColor && (opt.type === 'line' || opt.type === 'bar')) {
+                d['c:spPr']['a:ln']['a:solidFill']['a:srgbClr'].$.val = seriesColor;
                 if (d['c:spPr']['a:solidFill']) {
                     d['c:spPr']['a:solidFill'] = {
                         'a:srgbClr': {
                             $: {
-                                val: opt.rgbColors[i - 1]
+                                val: seriesColor
                             }
                         }
                     }
@@ -125,16 +136,18 @@ export class ChartTool {
                 d['c:marker']['c:size'].$.val = opt?.marker?.size || '4';
                 d['c:marker']['c:symbol'].$.val = opt?.marker?.shape || 'circle';
                 delete d['c:marker']['c:spPr']['a:noFill'];
-                if (opt.rgbColors && opt.rgbColors[i - 1]) {
-                    d['c:marker']['c:spPr']['a:solidFill'] = { 'a:srgbClr': { $: { val: opt.rgbColors[i - 1] } } };
-                    d['c:marker']['c:spPr']['a:ln']['a:solidFill']['a:srgbClr'].$.val = opt.rgbColors[i - 1];
+                if (seriesColor) {
+                    d['c:marker']['c:spPr']['a:solidFill'] = { 'a:srgbClr': { $: { val: seriesColor } } };
+                    d['c:marker']['c:spPr']['a:ln']['a:solidFill']['a:srgbClr'].$.val = seriesColor;
                 }
             }
 
-            if (opt.labels) {
+            if (opt.labels && (columns || labelColumn)) {
                 d['c:tx'] = {
                     'c:strRef': {
-                        'c:f': sheetName + `!$${String.fromCharCode(firstCol.charCodeAt(0) - 1)}$${i + 1}`
+                        'c:f': columns
+                            ? sheetName + `!$${getColumnName(columns.firstColumn + i)}$${columns.firstRow}`
+                            : sheetName + `!$${labelColumn}$${i + 1}`
                     }
                 }
 
@@ -153,8 +166,6 @@ export class ChartTool {
 
             readChart['c:chartSpace']['c:chart']['c:plotArea'][chartType]['c:ser'].push(d)
             if (!!readChart['c:chartSpace']['c:chart']['c:plotArea']['c:valAx'] && opt.type !== 'scatter') {
-                readChart['c:chartSpace']['c:chart']['c:plotArea']['c:valAx']['c:majorUnit'] = {};
-                readChart['c:chartSpace']['c:chart']['c:plotArea']['c:valAx']['c:minorUnit'] = {};
 
                 if (readChart['c:chartSpace']['c:chart']['c:legend']['c:layout']) {
                     delete readChart['c:chartSpace']['c:chart']['c:legend']['c:layout']
@@ -167,17 +178,39 @@ export class ChartTool {
         return readChart;
     }
 
-    private buildCache = (rowData: any[], labels: boolean) => {
-        const rowDataCopy = JSON.parse(JSON.stringify(rowData));
-        if (labels) {
-            rowDataCopy.shift();
+    private getRgbColor(color?: string): string | undefined {
+        return typeof color === 'string' ? /^#?([0-9A-F]{6})$/i.exec(color.trim())?.[1] : undefined;
+    }
+
+    private getColumnNumber(name: string): number {
+        return Array.from(name.toUpperCase())
+            .reduce((number, letter) => number * 26 + letter.charCodeAt(0) - 64, 0);
+    }
+
+    private getColumnRange(range: string, labels: boolean) {
+        const match = /^\$?([A-Z]{1,3})\$?([1-9]\d*):\$?([A-Z]{1,3})\$?([1-9]\d*)$/i.exec(range);
+        if (!match) {
+            throw new Error('Column categories require a range such as A1:C4');
         }
-        const cache = { 'c:ptCount': { $: { val: `${rowDataCopy.length}` } } }
+        const [, labelColumn, startRow, endColumn, endRow] = match;
+        const firstColumn = this.getColumnNumber(labelColumn);
+        const lastColumn = this.getColumnNumber(endColumn);
+        const firstRow = Number(startRow);
+        const lastRow = Number(endRow);
+        const firstDataRow = firstRow + (labels ? 1 : 0);
+        if (firstColumn >= lastColumn || lastColumn > 16384 || firstDataRow > lastRow || lastRow > 1048576) {
+            throw new Error('Column categories require a label column and at least one column and row of values');
+        }
+        return { labelColumn: labelColumn.toUpperCase(), firstColumn, lastColumn, firstRow, firstDataRow, lastRow };
+    }
+
+    private buildCache = (rowData: any[]) => {
+        const cache = { 'c:ptCount': { $: { val: `${rowData.length}` } } }
         cache['c:pt'] = [];
-        for (let i = 0; i < rowDataCopy.length; i++) {
+        for (let i = 0; i < rowData.length; i++) {
             cache['c:pt'].push({
                 $: { idx: `${i}` },
-                'c:v': rowDataCopy[i]
+                'c:v': rowData[i]
             })
         }
 

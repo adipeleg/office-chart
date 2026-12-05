@@ -1,5 +1,7 @@
 node_modules/
 templates/
+/testLib/
+/dist/**/*.js
 test*.xlsx
 test*.pptx
 .DS_Store

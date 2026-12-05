@@ -1,6 +1,45 @@
 import { IPPTChartData, IPPTChartDataVal } from './../../xlsx/models/data.model';
 import { PptxGenetator } from './../pptxGenerator';
+import JSZip from 'jszip';
+import { parseStringPromise } from 'xml2js';
 describe('create pptx', () => {
+    it('keeps named series and aligns chart formulas and caches with the embedded workbook', async () => {
+        const gen = new PptxGenetator();
+        await gen.createPresentation();
+        const named = await gen.createSlide();
+        const data = [{ name: 'Sales', labels: ['Jan', 'Feb'], values: [0, -2.5] }];
+        await named.addChart({ type: 'line', title: { name: 'Named' }, data });
+
+        const wide = await gen.createSlide();
+        await wide.addChart({
+            type: 'bar',
+            title: { name: 'Wide' },
+            data: [
+                Array.from({ length: 28 }, (_, index) => `Week ${index + 1}`),
+                Array.from({ length: 28 }, (_, index) => index)
+            ],
+            labels: false
+        });
+
+        const zip = await JSZip.loadAsync(await gen.generate('', 'buffer'));
+        const namedChart = await zip.file('ppt/charts/chart3.xml').async('string');
+        const wideChart = await zip.file('ppt/charts/chart4.xml').async('string');
+        const readSeries = async (xml: string, type: string) => {
+            const chart = await parseStringPromise(xml, { explicitArray: false });
+            return chart['c:chartSpace']['c:chart']['c:plotArea'][type]['c:ser'];
+        };
+        const namedSeries = await readSeries(namedChart, 'c:lineChart');
+        const wideSeries = await readSeries(wideChart, 'c:barChart');
+        expect(namedSeries['c:tx']['c:strRef']['c:strCache']['c:pt']['c:v']).toBe('Sales');
+        expect(namedSeries['c:val']['c:numRef']['c:f']).toBe("'chart3'!$B$2:$C$2");
+        expect(namedSeries['c:val']['c:numRef']['c:numCache']['c:pt'].map(point => point['c:v'])).toEqual(['0', '-2.5']);
+        expect(wideSeries['c:val']['c:numRef']['c:f']).toBe("'chart4'!$A$2:$AB$2");
+        expect(wideSeries['c:val']['c:numRef']['c:numCache']['c:pt'].map(point => Number(point['c:v'])))
+            .toEqual(Array.from({ length: 28 }, (_, index) => index));
+        const embedded = await JSZip.loadAsync(await zip.file('ppt/embeddings/Microsoft_Excel_Sheet4.xlsx').async('nodebuffer'));
+        const worksheet = await embedded.file('xl/worksheets/sheet9.xml').async('string');
+        expect(worksheet).toMatch(/r="AB2"[^>]*>\s*<v>27<\/v>/);
+    });
 
     it('create pptx with text', async () => {
         const gen = new PptxGenetator();

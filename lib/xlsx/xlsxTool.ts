@@ -85,7 +85,7 @@ export class XlsxTool {
         const cols: any[] = [];
         rowData.forEach((data, col) => {
             const type = typeof data === 'string' ? 's' : '';
-            const c = { '$': { r: this.getColName(col) + (col <= 22 ? index : this.getColName(col)), s: '1' }, v: data }
+            const c = { '$': { r: getColumnName(col + 1) + index, s: '1' }, v: data }
             if (type === 's') {
                 c.$['t'] = 'str';
             }
@@ -132,15 +132,14 @@ export class XlsxTool {
         return this.xmlTool.write(`[Content_Types].xml`, parts);
     }
 
-    private getColName = (n: number) => {
-        var abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        return abc[n] || abc[n % 26];
+}
+
+export function getColumnName(column: number): string {
+    let name = '';
+    while (column > 0) {
+        column--;
+        name = String.fromCharCode(65 + column % 26) + name;
+        column = Math.floor(column / 26);
     }
-
-
-    private ColToNum = (char: string) => {
-        var abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        return abc.indexOf(char);
-    }
-
+    return name;
 }

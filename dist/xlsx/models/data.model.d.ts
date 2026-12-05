@@ -8,6 +8,8 @@ export interface IData {
     range: string;
     rgbColors?: string[];
     labels?: boolean;
+    /** Use the first column of range for categories. With labels, the first row names the series. */
+    categoryLabels?: 'row' | 'column';
     marker?: {
         size?: number;
         shape?: string;

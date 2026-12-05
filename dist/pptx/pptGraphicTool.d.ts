@@ -17,5 +17,4 @@ export declare class PptGraphicTool {
     private addSlideChartRel;
     private addChartRef;
     private createXlsxWithTableAndChart;
-    private getColName;
 }

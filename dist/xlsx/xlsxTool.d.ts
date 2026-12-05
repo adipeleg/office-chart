@@ -9,6 +9,5 @@ export declare class XlsxTool {
     private addRow;
     private addSharedStrings;
     private addSheetToParts;
-    private getColName;
-    private ColToNum;
 }
+export declare function getColumnName(column: number): string;
