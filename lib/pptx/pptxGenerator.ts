@@ -12,7 +12,7 @@ export class PptxGenetator {
         input: string | Buffer,
         charts: PptxChartPlaceholderInput
     ): Promise<Buffer> {
-        const { fillChartPlaceholders } = await import('./chartPlaceholders');
+        const { fillChartPlaceholders }: typeof import('./chartPlaceholders') = require('./chartPlaceholders');
         return fillChartPlaceholders(input, charts);
     }
 

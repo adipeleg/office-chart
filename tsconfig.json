@@ -1,8 +1,10 @@
 {
     "compilerOptions": {
-        "module": "commonjs",
-        "moduleResolution": "node",
+        "module": "Node16",
+        "moduleResolution": "Node16",
+        "types": ["node", "jest"],
         "esModuleInterop": true,
+        "isolatedModules": true,
         "strict": true,
         "target": "es2015",
         "declaration": true,
