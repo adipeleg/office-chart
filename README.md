@@ -63,6 +63,29 @@ series for each month.
 For scatter charts, use numeric X values in the category row or column. To add
 another sheet, call `createWorksheet()` again before generating the workbook.
 
+### Show chart axis tick marks
+
+Set `axes.x` for the horizontal axis and `axes.y` for the vertical axis when
+calling `addChart()`. For example, to show marks on both axes of a column chart:
+
+```js
+await sheet.addChart({
+  type: "bar",
+  title: { name: "Sales by region" },
+  range: "A1:C3",
+  categoryLabels: "column",
+  labels: true,
+  axes: {
+    x: { majorTickMark: "outside" },
+    y: { majorTickMark: "outside", minorTickMark: "inside" },
+  },
+});
+```
+
+Each tick mark supports `"none"`, `"inside"`, `"outside"`, or `"cross"`.
+Omitted settings use the chart template defaults. These options work on Excel
+column, line, and scatter charts.
+
 ### Merge Excel cells
 
 Use `sheet.mergeCells()` with an A1-style range. This example adds a heading

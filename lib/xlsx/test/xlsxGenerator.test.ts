@@ -2,6 +2,30 @@ import { IData } from '../models/data.model';
 import { XlsxGenerator } from './../xlsxGenerator';
 import JSZip from 'jszip';
 describe('check xlsxGenerator', () => {
+    it.each(['bar', 'line', 'scatter'] as const)('sets tick marks on both axes of a %s chart', async type => {
+        const gen = new XlsxGenerator();
+        await gen.createWorkbook();
+        const sheet = await gen.createWorksheet('Ticks');
+        await sheet.addTable([[1, 2, 3], [4, 8, 12], [5, 6, 9]]);
+        await sheet.addChart({
+            title: { name: 'Tick marks' },
+            type,
+            range: 'A1:C3',
+            axes: {
+                x: { majorTickMark: 'outside' },
+                y: { majorTickMark: 'cross', minorTickMark: 'inside' }
+            }
+        });
+
+        const zip = await JSZip.loadAsync(await gen.generate('', 'buffer'));
+        const chart = await zip.file(`xl/charts/chart${sheet.id}.xml`).async('string');
+        for (const [position, major, minor] of [['b', 'out', 'none'], ['l', 'cross', 'in']]) {
+            const axis = chart.match(new RegExp(`<c:axPos val="${position}"/>[\\s\\S]*?</c:(?:catAx|valAx)>`))[0];
+            expect(axis).toContain(`<c:majorTickMark val="${major}"/>`);
+            expect(axis).toContain(`<c:minorTickMark val="${minor}"/>`);
+        }
+    });
+
     it('merges cells before and after table and chart generation', async () => {
         const gen = new XlsxGenerator();
         await gen.createWorkbook();

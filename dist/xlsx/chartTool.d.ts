@@ -7,6 +7,7 @@ export declare class ChartTool {
     addChart: (sheet: any, sheetName: string, opt: IData, id: string) => Promise<any>;
     private getChartNum;
     buildChart: (readChart: any, opt: IData | IPPTChartData, sheetName: string) => any;
+    private setTickMarks;
     private getRgbColor;
     private getColumnRange;
     private buildCache;

@@ -10,11 +10,19 @@ export interface IData {
     labels?: boolean;
     /** Use the first column of range for categories. With labels, the first row names the series. */
     categoryLabels?: 'row' | 'column';
+    axes?: {
+        x?: ExcelChartAxisOptions;
+        y?: ExcelChartAxisOptions;
+    };
     marker?: {
         size?: number;
         shape?: string;
     };
     lineWidth?: number;
+}
+export interface ExcelChartAxisOptions {
+    majorTickMark?: 'none' | 'inside' | 'outside' | 'cross';
+    minorTickMark?: 'none' | 'inside' | 'outside' | 'cross';
 }
 export interface IPPTChartData {
     type: 'line' | 'bar';

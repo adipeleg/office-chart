@@ -1,4 +1,4 @@
-import { IData, IPPTChartData } from "./models/data.model";
+import { ExcelChartAxisOptions, IData, IPPTChartData } from "./models/data.model";
 import { XmlTool } from "../xmlTool";
 import { getColumnName, getColumnNumber } from "./xlsxTool";
 
@@ -70,6 +70,14 @@ export class ChartTool {
         }
 
         const plotArea = readChart['c:chartSpace']['c:chart']['c:plotArea'];
+        if ('axes' in opt && opt.axes) {
+            const axes = [].concat(plotArea['c:catAx'] || [], plotArea['c:valAx'] || []);
+            for (const axis of axes) {
+                const position = axis['c:axPos'].$.val;
+                const options = position === 'b' || position === 't' ? opt.axes.x : opt.axes.y;
+                if (options) this.setTickMarks(axis, options);
+            }
+        }
         if (columns && opt.type === 'line') {
             const { 'c:grouping': grouping, 'c:varyColors': varyColors, ...lineChart } = plotArea[chartType];
             plotArea[chartType] = {
@@ -185,6 +193,18 @@ export class ChartTool {
             }
         }
         return readChart;
+    }
+
+    private setTickMarks(axis: any, options: ExcelChartAxisOptions) {
+        const values = { none: 'none', inside: 'in', outside: 'out', cross: 'cross' };
+        for (const key of ['majorTickMark', 'minorTickMark'] as const) {
+            const setting = options[key];
+            if (setting === undefined) continue;
+            if (!Object.prototype.hasOwnProperty.call(values, setting)) {
+                throw new Error(`Invalid chart axis tick mark: ${setting}`);
+            }
+            axis[`c:${key}`] = { $: { val: values[setting] } };
+        }
     }
 
     private getRgbColor(color?: string): string | undefined {
