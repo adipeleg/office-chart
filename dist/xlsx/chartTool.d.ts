@@ -8,7 +8,6 @@ export declare class ChartTool {
     private getChartNum;
     buildChart: (readChart: any, opt: IData | IPPTChartData, sheetName: string) => any;
     private getRgbColor;
-    private getColumnNumber;
     private getColumnRange;
     private buildCache;
     private addDrawingRel;

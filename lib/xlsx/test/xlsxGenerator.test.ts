@@ -2,6 +2,38 @@ import { IData } from '../models/data.model';
 import { XlsxGenerator } from './../xlsxGenerator';
 import JSZip from 'jszip';
 describe('check xlsxGenerator', () => {
+    it('merges cells before and after table and chart generation', async () => {
+        const gen = new XlsxGenerator();
+        await gen.createWorkbook();
+        const sheet = await gen.createWorksheet('Summary');
+        await sheet.mergeCells('$a$1:$c$1');
+        await sheet.addTable([
+            ['Report', 'Remove this value', ''],
+            ['Region', 'Jan', 'Feb'],
+            ['North', 12, 18],
+            ['South', 9, 14],
+            ['Totals', 21, 32]
+        ]);
+        await sheet.addChart({
+            title: { name: 'Monthly sales' }, type: 'bar', range: 'B2:C4', labels: true
+        });
+        await sheet.mergeCells('A5:A6');
+        await sheet.mergeCells('A1:C1');
+        await expect(sheet.mergeCells('B1:B2')).rejects.toThrow('overlaps A1:C1');
+        await expect(sheet.mergeCells('XFD1:XFE1')).rejects.toThrow('Invalid merge range');
+
+        const zip = await JSZip.loadAsync(await gen.generate('', 'buffer'));
+        const worksheet = await zip.file(`xl/worksheets/sheet${sheet.id}.xml`).async('string');
+        expect(worksheet).toContain('<mergeCells count="2">');
+        expect(worksheet).toContain('<mergeCell ref="A1:C1"/>');
+        expect(worksheet).toContain('<mergeCell ref="A5:A6"/>');
+        expect(worksheet).toMatch(/r="A1"[^>]*>\s*<v>Report<\/v>/);
+        expect(worksheet).toMatch(/<c r="B1"[^>]*\/>/);
+        expect(worksheet).toMatch(/<\/sheetData>\s*<mergeCells[\s\S]*<\/mergeCells>\s*<drawing /);
+        expect(worksheet).toContain('<v>18</v>');
+        expect(zip.file(`xl/charts/chart${sheet.id}.xml`)).not.toBeNull();
+    });
+
     it('plots only the requested rows and writes bar series labels before the values', async () => {
         const gen = new XlsxGenerator();
         await gen.createWorkbook();
@@ -87,6 +119,8 @@ describe('check xlsxGenerator', () => {
         expect(columnChart).toContain("'Column''s data'!$C$2:$C$3");
         expect(columnChart).toContain("'Column''s data'!$B$1</c:f>");
         expect(columnChart).toContain("'Column''s data'!$C$1</c:f>");
+        expect(columnChart).toMatch(/<c:varyColors val="0"\/>\s*<c:ser>/);
+        expect(rowChart).not.toContain('<c:varyColors');
         expect(rowChart).toContain("'Rows'!$B$1:$C$1");
         expect(rowChart).toContain("'Rows'!$B$2:$C$2");
         expect(rowChart).toContain("'Rows'!$A$2</c:f>");

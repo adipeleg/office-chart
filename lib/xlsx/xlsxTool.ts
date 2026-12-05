@@ -1,5 +1,13 @@
 import { XmlTool } from "../xmlTool";
 
+type MergeRange = {
+    ref: string;
+    firstColumn: number;
+    firstRow: number;
+    lastColumn: number;
+    lastRow: number;
+};
+
 export class XlsxTool {
     constructor(private xmlTool: XmlTool) { }
 
@@ -74,10 +82,65 @@ export class XlsxTool {
             rows.push(this.addRow(data, JSON.parse(JSON.stringify(rowTemplate)), idx + 2));
         })
         sheet.worksheet.sheetData = { row: rows };
+        for (const merge of sheet.worksheet.mergeCells?.mergeCell || []) {
+            this.clearMergedValues(rows, this.parseMergeRange(merge.$.ref));
+        }
 
         await this.addSharedStrings(data);
 
         return this.xmlTool.write(`xl/worksheets/sheet${id}.xml`, sheet);
+    }
+
+    public async mergeCells(sheet: any, range: string, id: string): Promise<void> {
+        const merge = this.parseMergeRange(range);
+        const worksheet = sheet.worksheet;
+        const existing = worksheet.mergeCells?.mergeCell || [];
+        for (const entry of existing) {
+            if (entry.$.ref === merge.ref) return;
+            const other = this.parseMergeRange(entry.$.ref);
+            if (merge.firstColumn <= other.lastColumn && other.firstColumn <= merge.lastColumn &&
+                merge.firstRow <= other.lastRow && other.firstRow <= merge.lastRow) {
+                throw new Error(`Merge range ${merge.ref} overlaps ${other.ref}`);
+            }
+        }
+
+        const entries = [...existing, { $: { ref: merge.ref } }];
+        // After sheetData and before drawing, regardless of which operation ran first.
+        const { drawing, ...parts } = worksheet;
+        sheet.worksheet = { ...parts, mergeCells: { $: { count: entries.length }, mergeCell: entries } };
+        if (drawing) sheet.worksheet.drawing = drawing;
+        this.clearMergedValues(worksheet.sheetData?.row || [], merge);
+        await this.xmlTool.write(`xl/worksheets/sheet${id}.xml`, sheet);
+    }
+
+    private parseMergeRange(range: string): MergeRange {
+        const match = /^\$?([A-Z]{1,3})\$?([1-9]\d*):\$?([A-Z]{1,3})\$?([1-9]\d*)$/i.exec(range.trim());
+        if (!match) throw new Error(`Invalid merge range: ${range}`);
+        const [, startColumn, startRow, endColumn, endRow] = match;
+        const firstColumn = getColumnNumber(startColumn);
+        const lastColumn = getColumnNumber(endColumn);
+        const firstRow = Number(startRow);
+        const lastRow = Number(endRow);
+        if (firstColumn > lastColumn || firstRow > lastRow || lastColumn > 16384 || lastRow > 1048576 ||
+            (firstColumn === lastColumn && firstRow === lastRow)) {
+            throw new Error(`Invalid merge range: ${range}`);
+        }
+        return { ref: `${startColumn.toUpperCase()}${firstRow}:${endColumn.toUpperCase()}${lastRow}`,
+            firstColumn, firstRow, lastColumn, lastRow };
+    }
+
+    private clearMergedValues(rows: any[], merge: MergeRange) {
+        for (const row of rows) {
+            const rowNumber = Number(row.$.r);
+            if (rowNumber < merge.firstRow || rowNumber > merge.lastRow) continue;
+            for (const cell of row.c) {
+                const column = getColumnNumber(cell.$.r.replace(/\d+$/, ''));
+                if (column < merge.firstColumn || column > merge.lastColumn ||
+                    (rowNumber === merge.firstRow && column === merge.firstColumn)) continue;
+                delete cell.v;
+                delete cell.$.t;
+            }
+        }
     }
 
     private addRow(rowData: any[], rowTemplate: any, index: number) {
@@ -142,4 +205,9 @@ export function getColumnName(column: number): string {
         column = Math.floor(column / 26);
     }
     return name;
+}
+
+export function getColumnNumber(name: string): number {
+    return Array.from(name.toUpperCase())
+        .reduce((number, letter) => number * 26 + letter.charCodeAt(0) - 64, 0);
 }

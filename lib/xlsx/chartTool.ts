@@ -1,6 +1,6 @@
 import { IData, IPPTChartData } from "./models/data.model";
 import { XmlTool } from "../xmlTool";
-import { getColumnName } from "./xlsxTool";
+import { getColumnName, getColumnNumber } from "./xlsxTool";
 
 export class ChartTool {
     private parts: any;
@@ -69,7 +69,16 @@ export class ChartTool {
             rowNum = range[4];
         }
 
-        const ser = { ...readChart['c:chartSpace']['c:chart']['c:plotArea'][chartType]['c:ser'] };
+        const plotArea = readChart['c:chartSpace']['c:chart']['c:plotArea'];
+        if (columns && opt.type === 'line') {
+            const { 'c:grouping': grouping, 'c:varyColors': varyColors, ...lineChart } = plotArea[chartType];
+            plotArea[chartType] = {
+                ...(grouping && { 'c:grouping': grouping }),
+                'c:varyColors': { $: { val: 0 } },
+                ...lineChart
+            };
+        }
+        const ser = { ...plotArea[chartType]['c:ser'] };
         readChart['c:chartSpace']['c:chart']['c:plotArea'][chartType]['c:ser'] = [];
         // delete readChart['c:chartSpace']['c:chart']['c:plotArea']['c:layout']
 
@@ -78,8 +87,8 @@ export class ChartTool {
             readChart['c:chartSpace']['c:chart']['c:plotArea']['c:catAx']['c:title']['c:tx']['c:rich']['a:p']['a:r']['a:t'] = ''
         } 
 
-        const firstColumnIndex = this.getColumnNumber(firstCol) - 1;
-        const lastColumnIndex = this.getColumnNumber(lastCol);
+        const firstColumnIndex = getColumnNumber(firstCol) - 1;
+        const lastColumnIndex = getColumnNumber(lastCol);
         const labelColumn = getColumnName(firstColumnIndex);
         for (let i = firstRow; i < parseInt(rowNum); i++) {
             const data = JSON.parse(JSON.stringify(ser));
@@ -182,19 +191,14 @@ export class ChartTool {
         return typeof color === 'string' ? /^#?([0-9A-F]{6})$/i.exec(color.trim())?.[1] : undefined;
     }
 
-    private getColumnNumber(name: string): number {
-        return Array.from(name.toUpperCase())
-            .reduce((number, letter) => number * 26 + letter.charCodeAt(0) - 64, 0);
-    }
-
     private getColumnRange(range: string, labels: boolean) {
         const match = /^\$?([A-Z]{1,3})\$?([1-9]\d*):\$?([A-Z]{1,3})\$?([1-9]\d*)$/i.exec(range);
         if (!match) {
             throw new Error('Column categories require a range such as A1:C4');
         }
         const [, labelColumn, startRow, endColumn, endRow] = match;
-        const firstColumn = this.getColumnNumber(labelColumn);
-        const lastColumn = this.getColumnNumber(endColumn);
+        const firstColumn = getColumnNumber(labelColumn);
+        const lastColumn = getColumnNumber(endColumn);
         const firstRow = Number(startRow);
         const lastRow = Number(endRow);
         const firstDataRow = firstRow + (labels ? 1 : 0);

@@ -22,6 +22,7 @@ export class XlsxGenerator {
             addTable: (data: any[][]) => {
                 return this.xlsxTool.writeTable(sheet, data, id)
             },
+            mergeCells: (range: string) => this.xlsxTool.mergeCells(sheet, range, id),
             addChart: async (opt: IData) => { return this.chartTool.addChart(sheet, name, opt, id) }
         }
     }

@@ -63,6 +63,24 @@ series for each month.
 For scatter charts, use numeric X values in the category row or column. To add
 another sheet, call `createWorksheet()` again before generating the workbook.
 
+### Merge Excel cells
+
+Use `sheet.mergeCells()` with an A1-style range. This example adds a heading
+across three columns.
+
+```js
+await sheet.addTable([
+  ["Quarterly sales", "", ""],
+  ["Region", "January", "February"],
+  ["North", 12, 18],
+]);
+await sheet.mergeCells("A1:C1");
+```
+
+The top-left cell keeps its value. Values in the other cells in the range are
+cleared. You can merge before or after adding a table or chart. Repeating the
+same range is safe, and overlapping ranges raise an error.
+
 ## PowerPoint
 
 ```js
