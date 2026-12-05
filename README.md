@@ -5,7 +5,14 @@ Create multiple worksheets or slides, add tables and charts, and save the result
 to a file or return a Buffer.
 
 You can also [fill chart placeholders in an existing PowerPoint deck](#fill-chart-placeholders-in-an-existing-deck).
-To generate workbooks and PowerPoint decks or fill placeholders from an MCP client, see the [local MCP server](https://github.com/adipeleg/office-chart/tree/master/mcp).
+
+## MCP for Codex and Claude Code
+
+Use the separate `office-chart-mcp` server to create Excel workbooks and
+PowerPoint decks or fill chart placeholders directly from an AI assistant.
+[Set up the MCP server](https://github.com/adipeleg/office-chart/tree/master/mcp#run-from-this-repository).
+
+## Supported charts
 
 | Format | Chart types |
 | --- | --- |
