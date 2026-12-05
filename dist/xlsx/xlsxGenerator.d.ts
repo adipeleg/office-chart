@@ -1,4 +1,4 @@
-/// <reference types="node" />
+/// <reference types="node" preserve="true" />
 import { IData } from './models/data.model';
 export declare class XlsxGenerator {
     private xmlTool;
@@ -12,5 +12,5 @@ export declare class XlsxGenerator {
         addTable: (data: any[][]) => Promise<void>;
         addChart: (opt: IData) => Promise<any>;
     }>;
-    generate: (file: string, type: 'file' | 'buffer') => Promise<Buffer>;
+    generate: (file: string, type: "file" | "buffer") => Promise<Buffer>;
 }

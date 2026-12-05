@@ -1,3 +1,4 @@
+/// <reference types="node" preserve="true" />
 import { XlsxTool } from './xlsxTool';
 import { XmlTool } from '../xmlTool';
 import { ChartTool } from './chartTool';
@@ -25,7 +26,7 @@ export class XlsxGenerator {
         }
     }
 
-    public generate = async (file: string, type: 'file' | 'buffer') => {
+    public generate = async (file: string, type: 'file' | 'buffer'): Promise<Buffer> => {
         await this.xlsxTool.removeTemplateSheets();
         if (type === 'file') {
             return this.xmlTool.generateFile(file, 'xlsx');

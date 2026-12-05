@@ -1,3 +1,4 @@
+/// <reference types="node" preserve="true" />
 import xml2js from 'xml2js';
 import JSZip from "jszip";
 import fs from 'fs';
@@ -65,7 +66,7 @@ export class XmlTool {
         return this.zip.generateAsync({ type: 'nodebuffer' });
     }
 
-    public generateFile = async (name: string, type: 'xlsx' | 'pptx') => {
+    public generateFile = async (name: string, type: 'xlsx' | 'pptx'): Promise<Buffer> => {
         const buf = await this.generateBuffer();
         fs.writeFileSync(name + '.' + type, buf);
         return buf;

@@ -1,4 +1,4 @@
-/// <reference types="node" />
+/// <reference types="node" preserve="true" />
 import { IPPTChartData, IPptTableOpt } from './../xlsx/models/data.model';
 import { ITextModel } from './models/text.model';
 export declare class PptxGenetator {
@@ -16,5 +16,5 @@ export declare class PptxGenetator {
         addTable: (data: any[][], opt?: IPptTableOpt) => Promise<void>;
         addChart: (opt: IPPTChartData) => Promise<void>;
     }>;
-    generate: (file: string, type: 'file' | 'buffer') => Promise<Buffer>;
+    generate: (file: string, type: "file" | "buffer") => Promise<Buffer>;
 }

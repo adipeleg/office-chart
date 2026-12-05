@@ -1,3 +1,4 @@
+/// <reference types="node" preserve="true" />
 import { IData, IPPTChartData, IPptTableOpt } from './../xlsx/models/data.model';
 import { XlsxGenerator } from './../xlsx/xlsxGenerator';
 import { PptTool } from './pptTool';
@@ -31,7 +32,7 @@ export class PptxGenetator {
         }
     }
 
-    public generate = async (file: string, type: 'file' | 'buffer') => {
+    public generate = async (file: string, type: 'file' | 'buffer'): Promise<Buffer> => {
         await this.pptTool.removeTemplateSlide();
         if (type === 'file') {
             return this.xmlTool.generateFile(file, 'pptx');
