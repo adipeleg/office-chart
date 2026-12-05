@@ -4,6 +4,21 @@ Create Excel workbooks and PowerPoint presentations, or fill chart placeholders
 in an existing PowerPoint template. The server uses `office-chart` and
 communicates over stdio. It requires Node.js 20 or later.
 
+## Run from npm
+
+Replace `/absolute/path/to/report-files` with an existing directory containing
+your templates and outputs. Run the command for your client:
+
+```sh
+# Codex
+codex mcp add office-chart -- npx -y office-chart-mcp@0.1.0 --workspace "/absolute/path/to/report-files"
+
+# Claude Code
+claude mcp add --transport stdio office-chart -- npx -y office-chart-mcp@0.1.0 --workspace "/absolute/path/to/report-files"
+```
+
+[office-chart-mcp on npm](https://www.npmjs.com/package/office-chart-mcp).
+
 ## Run from this repository
 
 From the repository root, install the server's dependencies:

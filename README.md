@@ -10,7 +10,8 @@ You can also [fill chart placeholders in an existing PowerPoint deck](#fill-char
 
 Use the separate `office-chart-mcp` server to create Excel workbooks and
 PowerPoint decks or fill chart placeholders directly from an AI assistant.
-[Set up the MCP server](https://github.com/adipeleg/office-chart/tree/master/mcp#run-from-this-repository).
+[office-chart-mcp on npm](https://www.npmjs.com/package/office-chart-mcp) ·
+[Set up the MCP server](https://github.com/adipeleg/office-chart/tree/master/mcp#run-from-npm).
 
 ## Supported charts
 
