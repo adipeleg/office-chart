@@ -195,6 +195,19 @@ instead of an array. The keyed format, such as `{ sales: { type, title, data } }
 also works. Unmatched text boxes stay in the deck. A supplied handle with no
 matching text box raises an error.
 
+### Demo: One chart marker on two slides
+
+Put `{{sales}}` in its own ungrouped text box on slides 1 and 2, then save
+the deck as `template.pptx` in your MCP workspace. Ask your MCP client:
+
+> Use `fill_powerpoint_charts` to fill `template.pptx` and save `report.pptx`.
+> For `sales`, use a column chart titled “Monthly sales” with January and
+> February values of 12 and 18.
+
+Open `report.pptx` in PowerPoint. Both slides now have an editable chart
+positioned where their text box was. The tool reports
+`sales: 2 replacements (slides 1, 2)`.
+
 ### Multiple objects and mixed template content
 
 Call `sheet.addChart` once per Excel chart. Charts stack vertically by
