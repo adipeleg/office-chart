@@ -1,4 +1,4 @@
-import { ExcelChartAxisOptions, IData, PowerPointChartOptions } from "./models/data.model";
+import { ChartStyleOptions, ChartType, ExcelChartAxisOptions, ExcelChartOptions, PowerPointChartOptions } from "./models/data.model";
 import { XmlTool } from "../xmlTool";
 import { getColumnName, getColumnNumber } from "./xlsxTool";
 
@@ -9,7 +9,7 @@ type ChartAxis = {
 export class ChartTool {
     constructor(private xmlTool: XmlTool) { }
 
-    public addChart = async (sheet: any, sheetName: string, opt: IData, id: string) => {
+    public addChart = async (sheet: any, sheetName: string, opt: ExcelChartOptions, id: string) => {
         const readChart = await this.xmlTool.readXml(`xl/charts/chart${this.getChartNum(opt.type)}.xml`);
         this.buildChart(readChart, opt, sheetName);
 
@@ -51,18 +51,21 @@ export class ChartTool {
         return readChart;
     }
 
-    public async readChartTemplate(type: IData['type']) {
+    public async readChartTemplate(type: ChartType) {
         const templates = new XmlTool();
         await templates.readOriginal('xlsx');
         return templates.readXml(`xl/charts/chart${this.getChartNum(type)}.xml`);
     }
 
-    private getChartNum = (type: IData['type']) => {
+    private getChartNum = (type: ChartType) => {
         switch (type) {
+            case 'combo':
             case 'bar':
                 return 1;
+            case 'area':
             case 'line':
                 return 2;
+            case 'doughnut':
             case 'pie':
                 return 3;
             case 'scatter':
@@ -70,7 +73,7 @@ export class ChartTool {
         }
     }
 
-    public buildChart = (readChart: any, opt: IData | PowerPointChartOptions, sheetName: string) => {
+    public buildChart = (readChart: any, opt: ExcelChartOptions | PowerPointChartOptions, sheetName: string) => {
         const columns = 'categoryLabels' in opt && opt.categoryLabels === 'column'
             ? this.getColumnRange(opt.range, opt.labels)
             : undefined;
@@ -87,7 +90,9 @@ export class ChartTool {
             readChart['c:chartSpace']['c:chart']['c:title']['c:tx']['c:rich']['a:p']['a:r']['a:rPr'].$.sz = opt.title.size;
         }
 
-        const chartType = `c:${opt.type}Chart`;
+        const sourceTypes: Partial<Record<ChartType, ChartType>> = { area: 'line', doughnut: 'pie', combo: 'bar' };
+        const templateType = sourceTypes[opt.type] ?? opt.type;
+        const chartType = `c:${templateType}Chart`;
 
         let rowNum = '';
         let firstRow = 1;
@@ -121,6 +126,15 @@ export class ChartTool {
                 const position = axis['c:axPos'].$.val;
                 const options = position === 'b' || position === 't' ? opt.axes?.x : opt.axes?.y;
                 if (options) this.setTickMarks(axis, options);
+                if (axisKey === 'c:valAx' && position !== 'b' && position !== 't' &&
+                    opt.grouping === 'percentStacked' && ['bar', 'line', 'area'].includes(opt.type)) {
+                    const valueAxis = axis as ChartAxis & Record<string, any>;
+                    delete valueAxis['c:majorUnit'];
+                    delete valueAxis['c:minorUnit'];
+                    delete valueAxis['c:scaling']['c:max'];
+                    delete valueAxis['c:scaling']['c:min'];
+                    return this.formatAxis(axis, { numberFormat: '0%', ...options }, false);
+                }
                 return this.formatAxis(axis, options, axisKey === 'c:catAx');
             };
             plotArea[axisKey] = Array.isArray(original) ? original.map(updateAxis) : updateAxis(original);
@@ -133,19 +147,28 @@ export class ChartTool {
                 ...lineChart
             };
         }
-        const ser = { ...plotArea[chartType]['c:ser'] };
-        readChart['c:chartSpace']['c:chart']['c:plotArea'][chartType]['c:ser'] = [];
-        // delete readChart['c:chartSpace']['c:chart']['c:plotArea']['c:layout']
+        const group = plotArea[chartType];
+        const templateSeries = [].concat(group['c:ser'])[0];
+        const builtSeries: any[] = [];
+        const seriesCount = Number(rowNum) - firstRow;
+        if (opt.type === 'combo' && (opt.seriesTypes?.length !== seriesCount ||
+            !opt.seriesTypes.includes('bar') || !opt.seriesTypes.includes('line') ||
+            opt.seriesTypes.some(type => type !== 'bar' && type !== 'line'))) {
+            throw new Error('Combo charts require one seriesTypes entry per series, including column (bar) and line');
+        }
+        if (opt.type === 'doughnut' && opt.holeSize !== undefined &&
+            (!Number.isInteger(opt.holeSize) || opt.holeSize < 10 || opt.holeSize > 90)) {
+            throw new Error('Doughnut holeSize must be an integer from 10 to 90');
+        }
 
         const firstColumnIndex = getColumnNumber(firstCol) - 1;
         const lastColumnIndex = getColumnNumber(lastCol);
         const labelColumn = getColumnName(firstColumnIndex);
         for (let i = firstRow; i < parseInt(rowNum); i++) {
             const seriesRow = chartData?.[i];
-            const data = JSON.parse(JSON.stringify(ser));
-            const { 'c:idx': idx, 'c:order': order, 'c:tx': tx, ...chartSeries } = data[0] || data;
+            const data = JSON.parse(JSON.stringify(templateSeries));
+            const { 'c:idx': idx, 'c:order': order, 'c:tx': tx, ...chartSeries } = data;
             const d = { 'c:idx': idx, 'c:order': order, 'c:tx': tx, ...chartSeries };
-
             d['c:idx'] = { $: { val: i - 1 } };
             d['c:order'] = { $: { val: i - 1 } };
 
@@ -180,35 +203,6 @@ export class ChartTool {
                 }
             }
 
-            const seriesColor = this.getRgbColor(opt.rgbColors?.[i - 1]);
-            if (seriesColor && (opt.type === 'line' || opt.type === 'bar')) {
-                d['c:spPr']['a:ln']['a:solidFill']['a:srgbClr'].$.val = seriesColor;
-                if (d['c:spPr']['a:solidFill']) {
-                    d['c:spPr']['a:solidFill'] = {
-                        'a:srgbClr': {
-                            $: {
-                                val: seriesColor
-                            }
-                        }
-                    }
-                }
-
-            }
-
-            if (opt.type === 'line') {
-                d['c:spPr']['a:ln'].$.w = opt.lineWidth || 30000;
-            }
-            
-            if (d['c:marker'] && opt?.marker && (opt.type === 'line')) {
-                d['c:marker']['c:size'].$.val = opt?.marker?.size || '4';
-                d['c:marker']['c:symbol'].$.val = opt?.marker?.shape || 'circle';
-                delete d['c:marker']['c:spPr']['a:noFill'];
-                if (seriesColor) {
-                    d['c:marker']['c:spPr']['a:solidFill'] = { 'a:srgbClr': { $: { val: seriesColor } } };
-                    d['c:marker']['c:spPr']['a:ln']['a:solidFill']['a:srgbClr'].$.val = seriesColor;
-                }
-            }
-
             if (opt.labels && (columns || labelColumn)) {
                 d['c:tx'] = {
                     'c:strRef': {
@@ -231,12 +225,159 @@ export class ChartTool {
                 delete d['c:tx'];
             }
 
-            readChart['c:chartSpace']['c:chart']['c:plotArea'][chartType]['c:ser'].push(d)
+            const seriesIndex = i - firstRow;
+            const type = opt.type === 'combo' ? opt.seriesTypes![seriesIndex] : opt.type;
+            const series = this.buildSeries(d, type, opt, opt.type === 'combo' ? seriesIndex : i - 1);
+            builtSeries.push(series);
         }
+
+        group['c:ser'] = builtSeries;
+        const chartGroups: Record<string, any> = {};
+        if (opt.type === 'combo') {
+            chartGroups['c:barChart'] = this.buildGroup(group, 'bar',
+                builtSeries.filter((_, index) => opt.seriesTypes![index] === 'bar'), opt);
+            chartGroups['c:lineChart'] = this.buildGroup({ 'c:axId': group['c:axId'] }, 'line',
+                builtSeries.filter((_, index) => opt.seriesTypes![index] === 'line'), { ...opt, grouping: undefined });
+        } else {
+            chartGroups[`c:${opt.type}Chart`] = this.buildGroup(group, opt.type, builtSeries, opt);
+        }
+        chart['c:plotArea'] = Object.fromEntries(Object.entries(plotArea).flatMap(([key, value]) =>
+            key === chartType ? Object.entries(chartGroups) : [[key, value]]));
         if (plotArea['c:valAx'] && opt.type !== 'scatter' && chart['c:legend']) {
             delete chart['c:legend']['c:layout'];
         }
         return readChart;
+    }
+
+    private buildSeries(series: any, type: ChartType, options: ChartStyleOptions, index: number) {
+        const color = this.getRgbColor(options.rgbColors?.[index]);
+        if (type === 'line' && options.seriesTypes) {
+            delete series['c:invertIfNegative'];
+            delete series['c:spPr'];
+        }
+        if (type === 'area') {
+            delete series['c:marker'];
+            delete series['c:smooth'];
+            delete series['c:dLbls'];
+        }
+        if (type === 'line' || type === 'scatter' || type === 'area' || type === 'bar') {
+            const style = series['c:spPr'] ??= {};
+            const line = style['a:ln'] ??= {};
+            if (type === 'line' || (type === 'scatter' && options.lineWidth)) {
+                line.$ = { ...line.$, w: options.lineWidth || 30000 };
+            }
+            if (color) {
+                if (type === 'area' || type === 'bar' || (type === 'line' && style['a:solidFill'])) {
+                    const { 'a:solidFill': fill, 'a:noFill': noFill, 'a:gradFill': gradient,
+                        'a:blipFill': picture, 'a:pattFill': pattern, 'a:grpFill': groupFill, ...rest } = style;
+                    series['c:spPr'] = { 'a:solidFill': this.solidFill(color), ...rest };
+                }
+                // Scatter templates start with invisible lines. Width explicitly enables a line.
+                if (type !== 'scatter' || options.lineWidth) {
+                    delete line['a:noFill'];
+                    line['a:solidFill'] = this.solidFill(color);
+                }
+            }
+            if (type === 'scatter' && options.lineWidth && line['a:noFill']) {
+                delete line['a:noFill'];
+                line['a:solidFill'] = { 'a:schemeClr': { $: { val: 'accent1' } } };
+            }
+            if ((type === 'line' || type === 'scatter') && (options.marker || (type === 'scatter' && color))) {
+                const marker = series['c:marker'];
+                const symbol = options.marker
+                    ? options.marker.shape ?? 'circle'
+                    : marker?.['c:symbol']?.$.val ?? 'circle';
+                const size = options.marker
+                    ? options.marker.size ?? 4
+                    : marker?.['c:size']?.$.val ?? 4;
+                const markerStyle = marker?.['c:spPr'] ?? {};
+                delete markerStyle['a:noFill'];
+                const { 'a:solidFill': fill, 'a:ln': markerLine, ...rest } = markerStyle;
+                const { $: lineAttributes, 'a:noFill': noStroke, 'a:solidFill': stroke, ...lineEffects } = markerLine ?? {};
+                series['c:marker'] = {
+                    'c:symbol': this.chartValue(symbol),
+                    'c:size': this.chartValue(size),
+                    'c:spPr': {
+                        ...(color || fill ? { 'a:solidFill': color ? this.solidFill(color) : fill } : {}),
+                        ...(markerLine || color ? { 'a:ln': color
+                            ? { ...(lineAttributes && { $: lineAttributes }), 'a:solidFill': this.solidFill(color), ...lineEffects }
+                            : markerLine } : {}),
+                        ...rest
+                    }
+                };
+            }
+        }
+
+        const points = options.sliceColors;
+        if ((type === 'pie' || type === 'doughnut') && points?.length) {
+            series['c:dPt'] = points.flatMap((entry, point) => {
+                const fill = this.getRgbColor(entry);
+                return fill ? [{ 'c:idx': this.chartValue(point), 'c:spPr': { 'a:solidFill': this.solidFill(fill) } }] : [];
+            });
+        }
+        if (options.dataLabels !== undefined) delete series['c:dLbls'];
+
+        // Keep optional elements in the order required by DrawingML.
+        const fields = ['idx', 'order', 'tx', 'spPr', 'invertIfNegative', 'marker', 'dPt', 'dLbls',
+            'trendline', 'errBars', 'cat', 'val', 'xVal', 'yVal', 'smooth', 'extLst'];
+        return Object.fromEntries(fields.flatMap(field => {
+            const key = `c:${field}`;
+            return series[key] === undefined ? [] : [[key, series[key]]];
+        }));
+    }
+
+    private buildGroup(template: any, type: ChartType, series: any[], options: ChartStyleOptions) {
+        const labels = options.dataLabels;
+        const dataLabels = labels === undefined ? template['c:dLbls'] : {
+            ...(typeof labels === 'object' && labels.numberFormat ? {
+                'c:numFmt': { $: { formatCode: labels.numberFormat, sourceLinked: 0 } }
+            } : {}),
+            'c:showLegendKey': this.chartValue(0),
+            'c:showVal': this.chartValue(labels === false ? 0 : 1),
+            'c:showCatName': this.chartValue(0),
+            'c:showSerName': this.chartValue(0),
+            'c:showPercent': this.chartValue(0),
+            'c:showBubbleSize': this.chartValue(0)
+        };
+        const content = { 'c:ser': series, ...(dataLabels && { 'c:dLbls': dataLabels }) };
+        const grouping = options.grouping && this.chartValue(options.grouping);
+        if (type === 'doughnut') return {
+            'c:varyColors': template['c:varyColors'],
+            ...content,
+            'c:firstSliceAng': template['c:firstSliceAng'],
+            'c:holeSize': this.chartValue(options.holeSize ?? 50)
+        };
+        if (type === 'area') return {
+            'c:grouping': grouping || this.chartValue('standard'),
+            ...content,
+            'c:axId': template['c:axId']
+        };
+        if (type === 'bar' && grouping) return {
+            'c:barDir': template['c:barDir'],
+            'c:grouping': grouping,
+            'c:varyColors': this.chartValue(0),
+            ...content,
+            'c:gapWidth': template['c:gapWidth'],
+            'c:overlap': this.chartValue(100),
+            'c:axId': template['c:axId']
+        };
+        if (type === 'line' && (grouping || options.seriesTypes)) return {
+            'c:grouping': grouping || this.chartValue('standard'),
+            'c:varyColors': this.chartValue(0),
+            ...content,
+            ...(options.marker && { 'c:marker': this.chartValue(1) }),
+            'c:axId': template['c:axId']
+        };
+        return Object.fromEntries(Object.entries(template).flatMap(([key, value]) =>
+            key === 'c:ser' ? Object.entries(content) : key === 'c:dLbls' ? [] : [[key, value]]));
+    }
+
+    private chartValue(value: string | number) {
+        return { $: { val: value } };
+    }
+
+    private solidFill(color: string) {
+        return { 'a:srgbClr': this.chartValue(color) };
     }
 
     private formatAxis(axis: ChartAxis, options: ExcelChartAxisOptions | undefined, clearTemplateTitle: boolean) {

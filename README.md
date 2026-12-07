@@ -17,8 +17,8 @@ PowerPoint decks or fill text, table, and chart placeholders directly from an AI
 
 | Format | Chart types |
 | --- | --- |
-| Excel (`.xlsx`) | Line, column (`type: "bar"`), pie, scatter |
-| PowerPoint (`.pptx`) | Line, column (`type: "bar"`), pie, scatter |
+| Excel (`.xlsx`) | Line, column (`type: "bar"`), pie, scatter, area, doughnut, combo |
+| PowerPoint (`.pptx`) | Line, column (`type: "bar"`), pie, scatter, area, doughnut, combo |
 
 ## Install
 
@@ -215,9 +215,12 @@ default. Set `anchor: { row, column }` to position a chart using zero-based
 worksheet coordinates. Call `slide.addChart` or `slide.addTable` for each
 PowerPoint object, using explicit positions when laying out multiple objects.
 
-Excel and PowerPoint support column, line, pie, and scatter charts. Both
+Excel and PowerPoint support column, line, pie, scatter, area, doughnut, and combo charts. Both
 accept `legend` placement and `axes.x` or `axes.y` settings for axis titles,
-number formats, and tick marks on charts with axes.
+number formats, and tick marks on charts with axes. Use `grouping` for stacked
+or 100% stacked column, line, and area charts, and `seriesTypes` to assign the
+column and line series of a combo chart. Set `sliceColors` for pie or doughnut
+charts and `dataLabels` to show values. [Chart option examples](mcp/README.md#chart-options-in-excel-and-powerpoint).
 
 To fill several kinds of PowerPoint markers in one call:
 

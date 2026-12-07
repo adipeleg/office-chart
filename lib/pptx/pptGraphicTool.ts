@@ -137,8 +137,8 @@ export class PptGraphicTool {
     }
 
     private buildChart = async (chartOpt: PowerPointChartOptions, chartId: number, templates: XmlTool) => {
-        const readChart = chartOpt.type === 'line' || chartOpt.type === 'bar'
-            ? await templates.readXml(`ppt/charts/chart${chartOpt.type === 'line' ? 1 : 2}.xml`)
+        const readChart = ['line', 'bar', 'area', 'combo'].includes(chartOpt.type)
+            ? await templates.readXml(`ppt/charts/chart${chartOpt.type === 'line' || chartOpt.type === 'area' ? 1 : 2}.xml`)
             : await this.chartTool.readChartTemplate(chartOpt.type);
         readChart['c:chartSpace']['c:externalData'] ??= { $: {}, 'c:autoUpdate': { $: { val: 0 } } };
         const chartData = this.chartTool.buildChart(readChart, chartOpt, 'chart' + chartId);

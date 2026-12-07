@@ -178,4 +178,74 @@ test("the stdio tools fill templates, create multi-object files, and respect the
   assert.match(pptChart, /Revenue/);
   assert.match(pptChart, /val="4477AA"/);
   assert.match(pptChart, /<c:v>18<\/c:v>/);
+
+  // Legacy scatter charts still use the template marker and invisible series line.
+  const legacyScatter = await deck.file("ppt/charts/chart4.xml").async("string");
+  assert.match(legacyScatter, /<c:spPr>\s*<a:ln>\s*<a:noFill\/>/);
+  assert.match(legacyScatter, /<c:symbol val="circle"\/>/);
+
+  const advanced = [
+    { type: "scatter", rgbColors: ["112233"], marker: { shape: "diamond", size: 9 }, lineWidth: 15000,
+      dataLabels: { numberFormat: "0.00" } },
+    { type: "pie", sliceColors: ["AA0000", "00BB00"], dataLabels: true },
+    { type: "doughnut", sliceColors: ["CC0000", "0000DD"], holeSize: 65 },
+    { type: "bar", grouping: "stacked", dataLabels: true },
+    { type: "area", grouping: "percentStacked", rgbColors: ["123456", "654321"] },
+    { type: "combo", seriesTypes: ["bar", "line"], rgbColors: ["223344", "556677"],
+      marker: { shape: "square" }, dataLabels: false },
+  ];
+  const advancedExcel = await create("create_excel_workbook", {
+    outputPath: "advanced.xlsx",
+    worksheets: [{
+      name: "Charts",
+      rows: [[1, 2], [12, 18], [9, 14]],
+      charts: advanced.map(spec => ({
+        ...spec, title: spec.type, range: ["pie", "doughnut"].includes(spec.type) ? "A1:B2" : "A1:B3",
+      })),
+    }],
+  });
+  const advancedDeck = await create("create_powerpoint", {
+    outputPath: "advanced.pptx",
+    slides: advanced.map(spec => ({
+      chart: { ...spec, title: spec.type,
+        data: ["pie", "doughnut"].includes(spec.type) ? [[1, 2], [12, 18]] : [[1, 2], [12, 18], [9, 14]] },
+    })),
+  });
+
+  for (const [file, charts] of [
+    [advancedExcel, advanced.map((_, index) => `xl/charts/chart${index ? "9_" + (index + 1) : "9"}.xml`)],
+    [advancedDeck, advanced.map((_, index) => `ppt/charts/chart${index + 3}.xml`)],
+  ]) {
+    const [scatter, pie, doughnut, stacked, area, combo] = await Promise.all(charts.map(name => file.file(name).async("string")));
+    assert.match(scatter, /<c:symbol val="diamond"\/>/);
+    assert.match(scatter, /<c:size val="9"\/>/);
+    assert.match(scatter, /val="112233"/);
+    assert.match(scatter, /w="15000"/);
+    assert.match(scatter, /<c:numFmt formatCode="0.00" sourceLinked="0"\/>/);
+    assert.match(scatter, /<c:showVal val="1"\/>/);
+    assert.match(scatter, /<c:showLegendKey val="0"\/>/);
+    assert.match(scatter, /<c:showCatName val="0"\/>/);
+    assert.match(scatter, /<c:showSerName val="0"\/>/);
+    assert.match(pie, /<c:dPt>[\s\S]*val="AA0000"[\s\S]*val="00BB00"/);
+    assert.match(doughnut, /<c:doughnutChart>[\s\S]*val="0000DD"[\s\S]*<c:holeSize val="65"\/>/);
+    assert.match(stacked, /<c:grouping val="stacked"\/>/);
+    assert.match(stacked, /<c:overlap val="100"\/>/);
+    assert.match(area, /<c:areaChart>[\s\S]*<c:grouping val="percentStacked"\/>/);
+    assert.match(area, /val="654321"/);
+    assert.match(area, /<c:numFmt formatCode="0%" sourceLinked="0"\/>/);
+    assert.doesNotMatch(area, /<c:majorUnit/);
+    assert.doesNotMatch(area, /<a:solidFill>\s*<a:srgbClr val="654321"\/>\s*<\/a:solidFill>\s*<a:noFill\/>/);
+    assert.match(combo, /<c:barChart>[\s\S]*<c:idx val="0"\/>[\s\S]*<c:lineChart>[\s\S]*<c:idx val="1"\/>/);
+    assert.match(combo, /<c:symbol val="square"\/>/);
+    assert.match(combo, /<c:showVal val="0"\/>/);
+  }
+
+  const comboTemplate = await create("fill_powerpoint_template", {
+    templatePath: "template.pptx",
+    outputPath: "combo-template.pptx",
+    charts: [{ ...advanced[5], handle: "sales", title: "Sales combo", data: [[1, 2], [12, 18], [9, 14]] }],
+  });
+  const comboChart = await comboTemplate.file("ppt/charts/chart3.xml").async("string");
+  assert.match(comboChart, /<c:barChart>[\s\S]*<c:lineChart>/);
+
 });

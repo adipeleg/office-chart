@@ -32,13 +32,18 @@ const axis = z.object({
   title: z.string().optional(),
   numberFormat: z.string().min(1).optional(),
 });
-const chartType = z.enum(["line", "bar", "pie", "scatter"]).describe("Use bar for a column chart");
+const chartType = z.enum(["line", "bar", "pie", "scatter", "area", "doughnut", "combo"]).describe("Use bar for a column chart");
 const chartStyle = {
   title: chartTitle,
   rgbColors: z.array(color).optional(),
   marker: z.object({ size: z.number().int().min(2).max(72).optional(),
     shape: z.enum(["circle", "square", "diamond", "triangle", "x", "star", "dot", "dash", "plus", "none", "auto"]).optional() }).optional(),
   lineWidth: size.optional(),
+  sliceColors: z.array(color).optional().describe("Pie or doughnut slice colors in category order"),
+  dataLabels: z.union([z.boolean(), z.object({ numberFormat: z.string().min(1).optional() })]).optional(),
+  grouping: z.enum(["stacked", "percentStacked"]).optional().describe("Stack column, line, or area series. For combo charts this stacks the columns."),
+  seriesTypes: z.array(z.enum(["bar", "line"])).optional().describe("Required for combo charts. Give one bar or line entry per data series."),
+  holeSize: z.number().int().min(10).max(90).optional().describe("Doughnut hole size as a percentage"),
   axes: z.object({ x: axis.optional(), y: axis.optional() }).optional(),
   legend: z.enum(["top", "bottom", "left", "right", "none"]).optional(),
 };
@@ -52,10 +57,14 @@ const powerpointChart = z.object({
     rows.min(2),
   ]).describe("Named series with shared category labels, or a table with a category header row"),
   labels: z.boolean().optional().describe("For table data, set true when the first column names each series"),
-}).superRefine(({ type, data, labels }, context) => {
+}).superRefine(({ type, data, labels, seriesTypes }, context) => {
   const first = data[0];
   if (type === "pie" && data.length !== (Array.isArray(first) ? 2 : 1)) {
     context.addIssue({ code: "custom", path: ["data"], message: "Pie charts require exactly one series" });
+  }
+  if (type === "combo" && (seriesTypes?.length !== data.length - (Array.isArray(first) ? 1 : 0) ||
+    !seriesTypes.includes("bar") || !seriesTypes.includes("line"))) {
+    context.addIssue({ code: "custom", path: ["seriesTypes"], message: "Supply one type per series, including bar and line" });
   }
   if (type === "scatter") {
     const categories = Array.isArray(first) ? first.slice(labels ? 1 : 0) : first.labels;
@@ -173,7 +182,7 @@ const outputSchema = z.object({ outputPath: z.string() });
 const annotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 
 function createServer(workspace) {
-  const server = new McpServer({ name: "office-chart-mcp", version: "0.1.2" });
+  const server = new McpServer({ name: "office-chart-mcp", version: "0.1.4" });
 
   const templatePaths = {
     templatePath: pptxPath.describe("Existing PowerPoint file inside the workspace"),

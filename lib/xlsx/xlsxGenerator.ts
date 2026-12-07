@@ -2,7 +2,7 @@
 import { XlsxTool } from './xlsxTool';
 import { XmlTool } from '../xmlTool';
 import { ChartTool } from './chartTool';
-import { IData } from './models/data.model';
+import { ExcelChartOptions } from './models/data.model';
 export class XlsxGenerator {
     private xmlTool: XmlTool = new XmlTool();
     private chartTool: ChartTool = new ChartTool(this.xmlTool);
@@ -23,7 +23,7 @@ export class XlsxGenerator {
                 return this.xlsxTool.writeTable(sheet, data, id)
             },
             mergeCells: (range: string) => this.xlsxTool.mergeCells(sheet, range, id),
-            addChart: async (opt: IData) => { return this.chartTool.addChart(sheet, name, opt, id) }
+            addChart: async (opt: ExcelChartOptions) => { return this.chartTool.addChart(sheet, name, opt, id) }
         }
     }
 

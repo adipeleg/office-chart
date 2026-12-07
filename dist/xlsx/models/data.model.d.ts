@@ -1,3 +1,4 @@
+export type ChartType = 'line' | 'bar' | 'pie' | 'scatter' | 'area' | 'doughnut' | 'combo';
 export interface ChartStyleOptions {
     title: {
         name: string;
@@ -16,9 +17,19 @@ export interface ChartStyleOptions {
         shape?: string;
     };
     lineWidth?: number;
+    /** Color overrides for individual pie or doughnut slices, in category order. */
+    sliceColors?: string[];
+    /** Show the value for each point independently of series names. */
+    dataLabels?: boolean | {
+        numberFormat?: string;
+    };
+    grouping?: 'stacked' | 'percentStacked';
+    /** One column or line type per combo series, in source-data order. */
+    seriesTypes?: Array<'bar' | 'line'>;
+    holeSize?: number;
 }
-export interface IData extends ChartStyleOptions {
-    type: 'line' | 'bar' | 'pie' | 'scatter';
+export interface ExcelChartOptions extends ChartStyleOptions {
+    type: ChartType;
     range: string;
     /** Use the first column of range for categories. With labels, the first row names the series. */
     categoryLabels?: 'row' | 'column';
@@ -28,6 +39,9 @@ export interface IData extends ChartStyleOptions {
         column: number;
     };
 }
+export interface IData extends ExcelChartOptions {
+    type: 'line' | 'bar' | 'pie' | 'scatter';
+}
 export interface ExcelChartAxisOptions {
     majorTickMark?: 'none' | 'inside' | 'outside' | 'cross';
     minorTickMark?: 'none' | 'inside' | 'outside' | 'cross';
@@ -35,7 +49,7 @@ export interface ExcelChartAxisOptions {
     numberFormat?: string;
 }
 export interface PowerPointChartOptions extends ChartStyleOptions {
-    type: IData['type'];
+    type: ChartType;
     range?: string;
     data?: any[][] | IPPTChartDataVal[];
     location?: {

@@ -11,10 +11,10 @@ your templates and outputs. Run the command for your client:
 
 ```sh
 # Codex
-codex mcp add office-chart -- npx -y office-chart-mcp@0.1.2 --workspace "/absolute/path/to/report-files"
+codex mcp add office-chart -- npx -y office-chart-mcp@0.1.4 --workspace "/absolute/path/to/report-files"
 
 # Claude Code
-claude mcp add --transport stdio office-chart -- npx -y office-chart-mcp@0.1.2 --workspace "/absolute/path/to/report-files"
+claude mcp add --transport stdio office-chart -- npx -y office-chart-mcp@0.1.4 --workspace "/absolute/path/to/report-files"
 ```
 
 [office-chart-mcp on npm](https://www.npmjs.com/package/office-chart-mcp).
@@ -83,7 +83,8 @@ The server exposes `fill_powerpoint_charts`. A tool call takes:
 }
 ```
 
-Choose `bar` for a column chart, or use `line`, `pie`, or `scatter`. Pie charts
+Choose `bar` for a column chart. Other types are `line`, `pie`, `scatter`,
+`area`, `doughnut`, and `combo`. Pie charts
 use one series and scatter charts require numeric X values. Each named series
 uses the same category labels and supplies one number per label. For table
 data, the first row supplies categories. Set `labels: true` if the first
@@ -154,7 +155,7 @@ Call `create_excel_workbook` with an output path and a list of worksheets:
 Use `charts` for multiple charts on a worksheet. A chart can take an `anchor`
 with zero-based `row` and `column` coordinates. By default, charts stack
 vertically. The existing `chart` field is also accepted. Chart types
-are `bar` (column), `line`, `pie`, and `scatter`. Merging keeps the value in
+are `bar` (column), `line`, `pie`, `scatter`, `area`, `doughnut`, and `combo`. Merging keeps the value in
 the top-left cell and clears the other values in the range.
 
 ## Create a PowerPoint presentation
@@ -206,6 +207,22 @@ Both formats accept `axes.x` and `axes.y` with `title`, `numberFormat`,
 `top`, `bottom`, `left`, `right`, or `none`. Charts also accept
 `rgbColors`, `lineWidth`, and `marker` settings where supported.
 
+### Chart options in Excel and PowerPoint
+
+| Option | Use |
+| --- | --- |
+| `rgbColors` | Series colors for column, line, scatter, area, and combo charts. |
+| `marker` and `lineWidth` | Style line and scatter series. Setting a scatter line width draws a line between points. |
+| `sliceColors` | Pie and doughnut colors in category order. |
+| `dataLabels` | Set to `true` to show plotted values, `false` to hide them, or an object such as `{ "numberFormat": "0.00" }` to format them. The existing `labels` option controls series names. |
+| `grouping` | Set to `stacked` or `percentStacked` for column, line, and area charts. For combo charts this stacks the column series. |
+| `seriesTypes` | For `type: "combo"`, provide one entry per data series, including at least one `bar` and one `line`. Both share the primary axes. |
+| `holeSize` | Doughnut hole diameter as a percentage from 10 to 90. Defaults to 50. |
+
+For a combo chart with sales columns and a target line, set
+`"type": "combo", "seriesTypes": ["bar", "line"]`, with sales first and target
+second in the source data.
+
 Run the end-to-end stdio test with `npm test --prefix mcp`.
 
 
@@ -214,29 +231,29 @@ Run the end-to-end stdio test with `npm test --prefix mcp`.
 The listing uses `io.github.adipeleg/office-chart`. Publish the library before
 the MCP package so the server can install the new library version.
 
-From the repository root, sign in with an npm account that can publish both
-packages, then run:
+Before the first release, sign in to npm and the MCP Registry with accounts
+that can publish these packages and this listing. On macOS, install the Registry
+publisher with Homebrew:
 
 ```sh
 npm login
-npm test -- --runInBand
-npm publish --access public
-npm view office-chart@1.0.34 version
-npm ci --prefix mcp
-npm test --prefix mcp
+brew install mcp-publisher
+mcp-publisher login github
 ```
 
-After the tests pass, publish and register the server:
+From the repository root, preview the package contents and then release:
 
 ```sh
-cd mcp
-npm publish --access public
-npm view office-chart-mcp@0.1.2 mcpName
-brew install mcp-publisher
-mcp-publisher validate
-mcp-publisher login github
-mcp-publisher publish
+npm run publish -- --dry-run
+npm run publish
 ```
+
+The release builds and tests the library, publishes it to npm, installs and
+tests the MCP server with the published dependency, and publishes the MCP
+package. It then validates and publishes `server.json` to the official
+registry. npm may prompt for approval during publishing. If a later step fails,
+rerun the same command after resolving the error. It skips npm versions that
+are already available.
 
 Authorize the GitHub device login as `adipeleg`. Check the listing by
 [searching the official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.adipeleg%2Foffice-chart).

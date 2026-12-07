@@ -1,6 +1,6 @@
 {
   "name": "office-chart",
-  "version": "1.0.35",
+  "version": "1.0.36",
   "description": "create office xlsx and pptx with tables and charts",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -31,6 +31,7 @@
   "scripts": {
     "build": "tsc && node scripts/copy-templates.js",
     "prepare": "npm run build",
+    "publish": "node scripts/publish.mjs",
     "test": "jest",
     "start": "ts-node './lib/xlsx/test/xmlTool.test.ts"
   },

@@ -1,5 +1,5 @@
 /// <reference types="node" preserve="true" />
-import { IData } from './models/data.model';
+import { ExcelChartOptions } from './models/data.model';
 export declare class XlsxGenerator {
     private xmlTool;
     private chartTool;
@@ -11,7 +11,7 @@ export declare class XlsxGenerator {
         id: string;
         addTable: (data: any[][]) => Promise<void>;
         mergeCells: (range: string) => Promise<void>;
-        addChart: (opt: IData) => Promise<any>;
+        addChart: (opt: ExcelChartOptions) => Promise<any>;
     }>;
     generate: (file: string, type: "file" | "buffer") => Promise<Buffer>;
 }

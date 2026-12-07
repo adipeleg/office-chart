@@ -2,6 +2,7 @@ node_modules/
 templates/
 /testLib/
 /dist/**/*.js
+/scripts/publish.mjs
 test*.xlsx
 test*.pptx
 .DS_Store
