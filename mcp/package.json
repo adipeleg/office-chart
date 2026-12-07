@@ -1,6 +1,6 @@
 {
   "name": "office-chart-mcp",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "mcpName": "io.github.adipeleg/office-chart",
   "description": "Create Excel workbooks and PowerPoint decks from an MCP client",
   "type": "module",

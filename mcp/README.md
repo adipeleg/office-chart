@@ -11,10 +11,10 @@ your templates and outputs. Run the command for your client:
 
 ```sh
 # Codex
-codex mcp add office-chart -- npx -y office-chart-mcp@0.1.4 --workspace "/absolute/path/to/report-files"
+codex mcp add office-chart -- npx -y office-chart-mcp@0.1.5 --workspace "/absolute/path/to/report-files"
 
 # Claude Code
-claude mcp add --transport stdio office-chart -- npx -y office-chart-mcp@0.1.4 --workspace "/absolute/path/to/report-files"
+claude mcp add --transport stdio office-chart -- npx -y office-chart-mcp@0.1.5 --workspace "/absolute/path/to/report-files"
 ```
 
 [office-chart-mcp on npm](https://www.npmjs.com/package/office-chart-mcp).
@@ -222,40 +222,3 @@ Both formats accept `axes.x` and `axes.y` with `title`, `numberFormat`,
 For a combo chart with sales columns and a target line, set
 `"type": "combo", "seriesTypes": ["bar", "line"]`, with sales first and target
 second in the source data.
-
-Run the end-to-end stdio test with `npm test --prefix mcp`.
-
-
-## Publish to the official MCP Registry
-
-The listing uses `io.github.adipeleg/office-chart`. Publish the library before
-the MCP package so the server can install the new library version.
-
-Before the first release, sign in to npm and the MCP Registry with accounts
-that can publish these packages and this listing. On macOS, install the Registry
-publisher with Homebrew:
-
-```sh
-npm login
-brew install mcp-publisher
-mcp-publisher login github
-```
-
-From the repository root, preview the package contents and then release:
-
-```sh
-npm run publish -- --dry-run
-npm run publish
-```
-
-The release builds and tests the library, publishes it to npm, installs and
-tests the MCP server with the published dependency, and publishes the MCP
-package. It then validates and publishes `server.json` to the official
-registry. npm may prompt for approval during publishing. If a later step fails,
-rerun the same command after resolving the error. It skips npm versions that
-are already available.
-
-Authorize the GitHub device login as `adipeleg`. Check the listing by
-[searching the official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.adipeleg%2Foffice-chart).
-For future releases, keep both version fields in `server.json` aligned with
-`mcp/package.json`. See the [official publishing guide](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/quickstart.mdx).

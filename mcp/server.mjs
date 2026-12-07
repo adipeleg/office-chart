@@ -182,7 +182,7 @@ const outputSchema = z.object({ outputPath: z.string() });
 const annotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 
 function createServer(workspace) {
-  const server = new McpServer({ name: "office-chart-mcp", version: "0.1.4" });
+  const server = new McpServer({ name: "office-chart-mcp", version: "0.1.5" });
 
   const templatePaths = {
     templatePath: pptxPath.describe("Existing PowerPoint file inside the workspace"),
