@@ -9,7 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import JSZip from "jszip";
 import { PptxGenetator } from "office-chart";
 
-test("the stdio tool fills two charts, validates data, and respects the workspace", async t => {
+test("the stdio tools fill templates, create multi-object files, and respect the workspace", async t => {
   const temp = await mkdtemp(join(tmpdir(), "office-chart-mcp-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
   const workspace = await realpath(temp);
@@ -18,6 +18,10 @@ test("the stdio tool fills two charts, validates data, and respects the workspac
   const slide = await presentation.createSlide();
   await slide.addTitle("{{sales}}", { x: "1000", y: "1000", cx: "4000000", cy: "3000000" });
   await slide.addSubTitle("{{costs}}", { x: "4500000", y: "1000", cx: "4000000", cy: "3000000" });
+  await slide.addText("{{sales}}", { x: "1000", y: "3100000", cx: "4000000", cy: "3000000" });
+  const secondSlide = await presentation.createSlide();
+  await secondSlide.addTitle("{{sales}}");
+  await secondSlide.addSubTitle("{{trend}}");
   await presentation.generate(join(workspace, "template"), "file");
   const input = join(workspace, "template.pptx");
   const original = await readFile(input);
@@ -30,7 +34,7 @@ test("the stdio tool fills two charts, validates data, and respects the workspac
   }));
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(), [
-    "create_excel_workbook", "create_powerpoint", "fill_powerpoint_charts",
+    "create_excel_workbook", "create_powerpoint", "fill_powerpoint_charts", "fill_powerpoint_template",
   ]);
 
   const options = {
@@ -48,12 +52,18 @@ test("the stdio tool fills two charts, validates data, and respects the workspac
   const result = await call();
   assert.equal(result.isError, undefined, JSON.stringify(result));
   assert.equal(result.structuredContent.outputPath, join(workspace, "report.pptx"));
+  assert.deepEqual(result.structuredContent.replacements, [
+    { handle: "sales", count: 3, slideNumbers: [1, 2] },
+    { handle: "costs", count: 1, slideNumbers: [1] },
+  ]);
+  assert.equal(result.content[0].text, `Saved PowerPoint presentation to ${join(workspace, "report.pptx")}`);
+  assert.match(result.content[1].text, /sales: 3 replacements \(slides 1, 2\)/);
   assert.deepEqual(await readFile(input), original);
 
   const output = await readFile(result.structuredContent.outputPath);
   const zip = await JSZip.loadAsync(output, { checkCRC32: true });
   const xml = await zip.file(`ppt/slides/slide${slide.id}.xml`).async("string");
-  assert.equal((xml.match(/<c:chart\s/g) || []).length, 2);
+  assert.equal((xml.match(/<c:chart\s/g) || []).length, 3);
   assert.doesNotMatch(xml, /\{\{(?:sales|costs)\}\}/);
   const sales = await zip.file("ppt/charts/chart3.xml").async("string");
   const costs = await zip.file("ppt/charts/chart4.xml").async("string");
@@ -86,6 +96,20 @@ test("the stdio tool fills two charts, validates data, and respects the workspac
     const buffer = await readFile(result.structuredContent.outputPath);
     return JSZip.loadAsync(buffer, { checkCRC32: true });
   };
+  const mixed = await create("fill_powerpoint_template", {
+    templatePath: "template.pptx",
+    outputPath: "mixed.pptx",
+    text: { costs: "Costs & revenue" },
+    tables: { sales: [["Region", "Sales"], ["North", 12]] },
+    charts: [{ handle: "trend", type: "line", title: "Trend", data: [["Jan", "Feb"], [12, 18]] }],
+  });
+  const firstMixedSlide = await mixed.file(`ppt/slides/slide${slide.id}.xml`).async("string");
+  const secondMixedSlide = await mixed.file(`ppt/slides/slide${secondSlide.id}.xml`).async("string");
+  assert.match(firstMixedSlide, /Costs &amp; revenue/);
+  assert.equal((firstMixedSlide.match(/<a:tbl>/g) ?? []).length, 2);
+  assert.match(secondMixedSlide, /<a:tbl>/);
+  assert.match(secondMixedSlide, /<c:chart\s/);
+  assert.doesNotMatch(firstMixedSlide + secondMixedSlide, /\{\{/);
   const excel = await create("create_excel_workbook", {
     outputPath: "sales.xlsx",
     worksheets: [
@@ -95,6 +119,8 @@ test("the stdio tool fills two charts, validates data, and respects the workspac
         merges: ["A1:C1"],
         chart: { title: "Sales", type: "bar", range: "A2:C4", categoryLabels: "column", labels: true,
           axes: { x: { majorTickMark: "outside" }, y: { minorTickMark: "inside" } } },
+        charts: [{ title: "Sales trend", type: "line", range: "A2:C4", categoryLabels: "column", labels: true,
+          anchor: { row: 25, column: 3 } }],
       },
       { name: "Notes", rows: [["Imported from billing"]] },
     ],
@@ -108,6 +134,14 @@ test("the stdio tool fills two charts, validates data, and respects the workspac
   assert.match(excelChart, /<c:minorTickMark val="in"\/>/);
   assert.match(excelChart, /\$A\$3:\$A\$4/);
 
+  const drawing = await excel.file("xl/drawings/drawing9.xml").async("string");
+  const drawingRels = await excel.file("xl/drawings/_rels/drawing9.xml.rels").async("string");
+  assert.equal((drawing.match(/<xdr:oneCellAnchor>/g) ?? []).length, 2);
+  assert.match(drawing, /<xdr:row>25<\/xdr:row>/);
+  assert.match(drawingRels, /Id="rId9"[^>]*Target="..\/charts\/chart9.xml"/);
+  assert.match(drawingRels, /chart9_2.xml/);
+  assert.match(await excel.file("xl/charts/chart9_2.xml").async("string"), /Sales trend/);
+
   const deck = await create("create_powerpoint", {
     outputPath: "new-deck.pptx",
     slides: [
@@ -116,7 +150,13 @@ test("the stdio tool fills two charts, validates data, and respects the workspac
         table: { rows: [["Region", "Sales"], ["North", 12]] } },
       { title: "Chart",
         chart: { type: "line", title: "Revenue", rgbColors: ["4477AA"],
-          data: [{ name: "North", labels: ["Jan", "Feb"], values: [12, 18] }] } },
+          axes: { x: { title: "Month" }, y: { numberFormat: "0.00" } }, legend: "none",
+          data: [{ name: "North", labels: ["Jan", "Feb"], values: [12, 18] }] },
+        elements: [
+          { kind: "table", table: { rows: [["A"], [1]], options: { y: "1000000" } } },
+          { kind: "chart", chart: { type: "scatter", title: "Scatter", data: [[1, 2], [4, 8]] } },
+          { kind: "chart", chart: { type: "pie", title: "Pie", data: [["North", "South"], [6, 8]] } },
+        ] },
     ],
   });
   const pptSummary = await deck.file("ppt/slides/slide5.xml").async("string");
@@ -125,6 +165,16 @@ test("the stdio tool fills two charts, validates data, and respects the workspac
   assert.match(pptSummary, /Values are in thousands/);
   assert.match(pptSummary, /<a:tbl>/);
   const pptChart = await deck.file("ppt/charts/chart3.xml").async("string");
+  const multiSlide = await deck.file("ppt/slides/slide6.xml").async("string");
+  const multiRels = await deck.file("ppt/slides/_rels/slide6.xml.rels").async("string");
+  assert.equal((multiSlide.match(/<p:graphicFrame>/g) ?? []).length, 4);
+  assert.equal((multiRels.match(/relationships\/chart/g) ?? []).length, 3);
+  assert.match(multiRels, /slideLayouts\/slideLayout6.xml/);
+  assert.match(await deck.file("ppt/charts/chart4.xml").async("string"), /<c:scatterChart>/);
+  assert.match(await deck.file("ppt/charts/chart5.xml").async("string"), /<c:pieChart>/);
+  assert.match(pptChart, /<a:t>Month<\/a:t>/);
+  assert.match(pptChart, /formatCode="0.00"/);
+  assert.doesNotMatch(pptChart, /<c:legend>/);
   assert.match(pptChart, /Revenue/);
   assert.match(pptChart, /val="4477AA"/);
   assert.match(pptChart, /<c:v>18<\/c:v>/);

@@ -139,7 +139,13 @@ export class PptTool {
     }
 
     public addText = async (slide: any, id: number, text?: string | null, opt?: ITextModel) => {
-        const copy = JSON.parse(JSON.stringify(slide['p:sld']['p:cSld']['p:spTree']['p:sp'][1]));
+        const tree = slide['p:sld']['p:cSld']['p:spTree'];
+        const subtitle = tree['p:sp'].find((shape: any) => shape['p:nvSpPr']['p:nvPr']['p:ph']?.$?.type === 'subTitle');
+        const template = subtitle ?? (await this.xmlTool.readXml('ppt/slides/slide1.xml'))['p:sld']['p:cSld']['p:spTree']['p:sp'][1];
+        const copy = JSON.parse(JSON.stringify(template));
+        const ids = [...tree['p:sp'].map((shape: any) => shape['p:nvSpPr']['p:cNvPr'].$.id),
+            ...[].concat(tree['p:graphicFrame'] ?? []).map((frame: any) => frame['p:nvGraphicFramePr']['p:cNvPr'].$.id)];
+        copy['p:nvSpPr']['p:cNvPr'].$.id = Math.max(1, ...ids.map(Number)) + 1;
         copy['p:txBody']['a:p']['a:r']['a:t'] = text;
         this.addColorAndSize(copy, opt);
         copy['p:spPr']['a:xfrm']['a:off'].$.x = opt?.x || copy['p:spPr']['a:xfrm']['a:off'].$.x;

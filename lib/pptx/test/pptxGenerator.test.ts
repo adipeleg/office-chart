@@ -3,6 +3,23 @@ import { PptxGenetator } from './../pptxGenerator';
 import JSZip from 'jszip';
 import { parseStringPromise } from 'xml2js';
 describe('create pptx', () => {
+    it('keeps legacy chart types, subtitle-based text width and table row sizing', async () => {
+        const chartTypes: Record<IPPTChartData['type'], string> = { bar: 'column', line: 'line' };
+        expect(Object.keys(chartTypes)).toEqual(['bar', 'line']);
+
+        const deck = new PptxGenetator();
+        await deck.createPresentation();
+        const slide = await deck.createSlide();
+        await slide.addSubTitle('Subtitle', { x: '43210', cx: '8765432' });
+        await slide.addText('Body');
+        await slide.addTable([['A', 'B'], [1]], { cy: '1234567', rowHeight: 450000 });
+        const zip = await JSZip.loadAsync(await deck.generate('', 'buffer'));
+        const xml = await zip.file(`ppt/slides/slide${slide.id}.xml`)!.async('string');
+        expect(xml.match(/x="43210"/g)).toHaveLength(2);
+        expect(xml.match(/cx="8765432"/g)).toHaveLength(2);
+        expect(xml.match(/<a:tr h="450000">/g)).toHaveLength(2);
+    });
+
     it('replaces text placeholders with editable charts while preserving the original deck', async () => {
         const deck = new PptxGenetator();
         await deck.createPresentation();

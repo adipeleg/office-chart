@@ -9,7 +9,7 @@ You can also [fill chart placeholders in an existing PowerPoint deck](#fill-char
 ## MCP for Codex and Claude Code
 
 Use the separate `office-chart-mcp` server to create Excel workbooks and
-PowerPoint decks or fill chart placeholders directly from an AI assistant.
+PowerPoint decks or fill text, table, and chart placeholders directly from an AI assistant.
 [office-chart-mcp on npm](https://www.npmjs.com/package/office-chart-mcp) ·
 [Set up the MCP server](https://github.com/adipeleg/office-chart/tree/master/mcp#run-from-npm).
 
@@ -18,7 +18,7 @@ PowerPoint decks or fill chart placeholders directly from an AI assistant.
 | Format | Chart types |
 | --- | --- |
 | Excel (`.xlsx`) | Line, column (`type: "bar"`), pie, scatter |
-| PowerPoint (`.pptx`) | Line, column (`type: "bar"`) |
+| PowerPoint (`.pptx`) | Line, column (`type: "bar"`), pie, scatter |
 
 ## Install
 
@@ -194,6 +194,30 @@ than once, every matching box is filled. For a single chart, pass one object
 instead of an array. The keyed format, such as `{ sales: { type, title, data } }`,
 also works. Unmatched text boxes stay in the deck. A supplied handle with no
 matching text box raises an error.
+
+### Multiple objects and mixed template content
+
+Call `sheet.addChart` once per Excel chart. Charts stack vertically by
+default. Set `anchor: { row, column }` to position a chart using zero-based
+worksheet coordinates. Call `slide.addChart` or `slide.addTable` for each
+PowerPoint object, using explicit positions when laying out multiple objects.
+
+Excel and PowerPoint support column, line, pie, and scatter charts. Both
+accept `legend` placement and `axes.x` or `axes.y` settings for axis titles,
+number formats, and tick marks on charts with axes.
+
+To fill several kinds of PowerPoint markers in one call:
+
+```js
+const { buffer, replacements } = await PptxGenetator.fillTemplate("template.pptx", {
+  text: { heading: "Quarterly sales" },
+  tables: { summary: [["Region", "Sales"], ["North", 12]] },
+  charts: [{ handle: "trend", title: "Sales", type: "line", data: [["Jan", "Feb"], [12, 18]] }],
+});
+```
+
+Each replacement report entry contains the marker `handle`, its `count`,
+and the 1-based `slideNumbers` where it was filled.
 
 ## Output and formatting
 

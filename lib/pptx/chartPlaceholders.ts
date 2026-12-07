@@ -1,9 +1,10 @@
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
+import { Builder } from 'xml2js';
 import { promises as fs } from 'fs';
 import { posix as path } from 'path';
 import { XmlTool } from '../xmlTool';
 import { ChartTool } from '../xlsx/chartTool';
-import { IPPTChartData, PptxChartPlaceholder, PptxChartPlaceholderInput } from '../xlsx/models/data.model';
+import { PowerPointChartOptions, PowerPointChartPlaceholder, PowerPointChartPlaceholderInput, PptxTemplateContent } from '../xlsx/models/data.model';
 import { XlsxGenerator } from '../xlsx/xlsxGenerator';
 import { PptGraphicTool } from './pptGraphicTool';
 
@@ -14,13 +15,13 @@ const officeRelNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relat
 const packageRelNs = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const contentTypesNs = 'http://schemas.openxmlformats.org/package/2006/content-types';
 
-function chartTargets(charts: PptxChartPlaceholderInput): Map<string, Omit<IPPTChartData, 'location'>> {
-    const definitions: readonly PptxChartPlaceholder[] | undefined = Array.isArray(charts)
+function chartTargets(charts: PowerPointChartPlaceholderInput): Map<string, Omit<PowerPointChartOptions, 'location'>> {
+    const definitions: readonly PowerPointChartPlaceholder[] | undefined = Array.isArray(charts)
         ? charts
-        : 'handle' in charts && typeof charts.handle === 'string' ? [charts as PptxChartPlaceholder] : undefined;
+        : 'handle' in charts && typeof charts.handle === 'string' ? [charts as PowerPointChartPlaceholder] : undefined;
     if (!definitions) return new Map(Object.entries(charts));
 
-    const targets = new Map<string, Omit<IPPTChartData, 'location'>>();
+    const targets = new Map<string, Omit<PowerPointChartOptions, 'location'>>();
     for (const { handle, title, ...options } of definitions) {
         const key = handle.trim();
         if (!key || /[{}]/.test(key)) throw new Error('Chart handles must be nonempty text without braces');
@@ -53,7 +54,7 @@ function markerName(shape: Element) {
     return /^\{\{\s*([^{}]+?)\s*\}\}$/.exec(text)?.[1];
 }
 
-function chartFrame(shape: Element, name: string, relationshipId: string): Element {
+function markerFrame(shape: Element, name: string, kind: 'Chart' | 'Table') {
     const id = shape.getElementsByTagNameNS(presentationNs, 'cNvPr').item(0)?.getAttribute('id');
     const transform = shape.getElementsByTagNameNS(drawingNs, 'xfrm').item(0);
     const offset = transform?.getElementsByTagNameNS(drawingNs, 'off').item(0);
@@ -64,7 +65,7 @@ function chartFrame(shape: Element, name: string, relationshipId: string): Eleme
     const cy = size?.getAttribute('cy');
     if (!id || !x || !y || !cx || !cy || !/^-?\d+$/.test(x) || !/^-?\d+$/.test(y) ||
         !/^[1-9]\d*$/.test(cx) || !/^[1-9]\d*$/.test(cy)) {
-        throw new Error(`Chart placeholder "{{${name}}}" needs an explicitly positioned text box with a nonzero size`);
+        throw new Error(`${kind} placeholder "{{${name}}}" needs an explicitly positioned text box with a nonzero size`);
     }
 
     const frame = shape.ownerDocument.createElementNS(presentationNs, 'p:graphicFrame');
@@ -75,14 +76,42 @@ function chartFrame(shape: Element, name: string, relationshipId: string): Eleme
     const position = append(frame, presentationNs, 'p:xfrm');
     append(position, drawingNs, 'a:off', { x, y });
     append(position, drawingNs, 'a:ext', { cx, cy });
-    const graphic = append(frame, drawingNs, 'a:graphic');
-    const data = append(graphic, drawingNs, 'a:graphicData', { uri: chartNs });
-    append(data, chartNs, 'c:chart').setAttributeNS(officeRelNs, 'r:id', relationshipId);
-    return frame;
+    return { frame, position: { x, y, cx, cy } };
 }
 
-export async function fillChartPlaceholders(input: string | Buffer, charts: PptxChartPlaceholderInput): Promise<Buffer> {
-    const targets = chartTargets(charts);
+function replaceText(shape: Element, value: string) {
+    const paragraph = shape.getElementsByTagNameNS(drawingNs, 'p').item(0)!;
+    const runs = Array.from(paragraph.getElementsByTagNameNS(drawingNs, 't'));
+    runs[0].textContent = value;
+    for (const run of runs.slice(1)) run.textContent = '';
+}
+
+export interface ChartPlaceholderReplacement {
+    handle: string;
+    count: number;
+    slideNumbers: number[];
+}
+
+export async function fillChartPlaceholders(input: string | Buffer, charts: PowerPointChartPlaceholderInput) {
+    return fillPowerPointTemplate(input, { charts });
+}
+
+export async function fillPowerPointTemplate(input: string | Buffer, content: PptxTemplateContent) {
+    type Target = { kind: 'chart'; options: Omit<PowerPointChartOptions, 'location'> }
+        | { kind: 'text'; value: string }
+        | { kind: 'table'; rows: ReadonlyArray<ReadonlyArray<string | number>> };
+    const targets = new Map<string, Target>();
+    const addTarget = (handle: string, value: Target) => {
+        const name = handle.trim();
+        if (!name || /[{}]/.test(name)) throw new Error('Placeholder handles must be nonempty text without braces');
+        if (targets.has(name)) throw new Error(`Duplicate placeholder handle: ${name}`);
+        targets.set(name, value);
+    };
+    if (content.charts) {
+        for (const [handle, options] of chartTargets(content.charts)) addTarget(handle, { kind: 'chart', options });
+    }
+    for (const [handle, value] of Object.entries(content.text ?? {})) addTarget(handle, { kind: 'text', value });
+    for (const [handle, rows] of Object.entries(content.tables ?? {})) addTarget(handle, { kind: 'table', rows });
     const xml = new XmlTool();
     const zip = xml.getZip();
     await zip.loadAsync(typeof input === 'string' ? await fs.readFile(input) : input);
@@ -120,7 +149,8 @@ export async function fillChartPlaceholders(input: string | Buffer, charts: Pptx
         .map(rel => [rel.getAttribute('Id'), rel.getAttribute('Target')]));
     const remaining = new Set(targets.keys());
     const matches = [];
-    for (const slide of Array.from(presentation.getElementsByTagNameNS(presentationNs, 'sldId'))) {
+    const slides = Array.from(presentation.getElementsByTagNameNS(presentationNs, 'sldId'));
+    for (const [index, slide] of slides.entries()) {
         const target = slideParts.get(slide.getAttributeNS(officeRelNs, 'id'));
         if (!target) throw new Error('PowerPoint package is missing a slide relationship');
         const part = target.startsWith('/') ? target.slice(1) : path.join(path.dirname(presentationPart), target);
@@ -131,16 +161,20 @@ export async function fillChartPlaceholders(input: string | Buffer, charts: Pptx
         const placeholders = [];
         for (const shape of shapes) {
             const name = markerName(shape);
-            const options = name === undefined ? undefined : targets.get(name);
-            if (name === undefined || !options) continue;
-            placeholders.push({ shape, name, options, tree });
+            const target = name === undefined ? undefined : targets.get(name);
+            if (name === undefined || !target) continue;
+            placeholders.push({ shape, name, target, tree });
             remaining.delete(name);
         }
-        if (placeholders.length) matches.push({ part, document, placeholders });
+        if (placeholders.length) matches.push({ part, document, placeholders, slideNumber: index + 1 });
     }
 
-    if (remaining.size) throw new Error(`Chart placeholders not found: ${Array.from(remaining).join(', ')}`);
-    if (!matches.length) return xml.generateBuffer();
+    if (remaining.size) {
+        const chartOnly = Array.from(targets.values()).every(target => target.kind === 'chart');
+        throw new Error(`${chartOnly ? 'Chart placeholders' : 'Placeholders'} not found: ${Array.from(remaining).join(', ')}`);
+    }
+    const replacements = new Map<string, ChartPlaceholderReplacement>();
+    if (!matches.length) return { buffer: await xml.generateBuffer(), replacements: [] };
 
     const typesPart = '[Content_Types].xml';
     const types = await read(typesPart);
@@ -150,49 +184,70 @@ export async function fillChartPlaceholders(input: string | Buffer, charts: Pptx
     await templates.readOriginal('pptx');
     const graphics = new PptGraphicTool(xml, new XlsxGenerator(), new ChartTool(xml));
     let chartId = 0;
-    for (const { part, document, placeholders } of matches) {
+    for (const { part, document, placeholders, slideNumber } of matches) {
         const relPart = path.join(path.dirname(part), '_rels', path.basename(part) + '.rels');
         const relationships = zip.file(relPart)
             ? await read(relPart)
             : parser.parseFromString(`<Relationships xmlns="${packageRelNs}"/>`, 'application/xml');
         const relationshipIds = new Set(children(relationships.documentElement, packageRelNs, 'Relationship')
             .map(rel => rel.getAttribute('Id')));
-        for (const { shape, name, options, tree } of placeholders) {
-            let chartPart: string;
-            let embeddingPart: string;
-            let relationshipId: string;
-            do {
-                chartId++;
-                chartPart = `ppt/charts/chart${chartId}.xml`;
-                embeddingPart = `ppt/embeddings/Microsoft_Excel_Sheet${chartId}.xlsx`;
-                relationshipId = `rIdChart${chartId}`;
-            } while (zip.file(chartPart) || zip.file(embeddingPart) ||
-                zip.file(`ppt/charts/_rels/chart${chartId}.xml.rels`) ||
-                registeredParts.has('/' + chartPart) || registeredParts.has('/' + embeddingPart) ||
-                relationshipIds.has(relationshipId));
-            const frame = chartFrame(shape, name, relationshipId);
-            if (options.type !== 'line' && options.type !== 'bar') {
-                throw new Error(`Unsupported PowerPoint chart type for "{{${name}}}"`);
+        for (const { shape, name, target, tree } of placeholders) {
+            if (target.kind === 'text') {
+                replaceText(shape, target.value);
+            } else if (target.kind === 'table') {
+                const { frame, position } = markerFrame(shape, name, 'Table');
+                const table = await graphics.buildTableFrame(target.rows, position, templates, true);
+                const builder = new Builder({ headless: true });
+                const markup = builder.buildObject({
+                    'a:graphic': { $: { 'xmlns:a': drawingNs }, ...table['a:graphic'] }
+                });
+                const graphic = parser.parseFromString(markup, 'application/xml').documentElement;
+                frame.appendChild(document.importNode(graphic, true));
+                tree.replaceChild(frame, shape);
+            } else {
+                let chartPart: string;
+                let embeddingPart: string;
+                let relationshipId: string;
+                do {
+                    chartId++;
+                    chartPart = `ppt/charts/chart${chartId}.xml`;
+                    embeddingPart = `ppt/embeddings/Microsoft_Excel_Sheet${chartId}.xlsx`;
+                    relationshipId = `rIdChart${chartId}`;
+                } while (zip.file(chartPart) || zip.file(embeddingPart) ||
+                    zip.file(`ppt/charts/_rels/chart${chartId}.xml.rels`) ||
+                    registeredParts.has('/' + chartPart) || registeredParts.has('/' + embeddingPart) ||
+                    relationshipIds.has(relationshipId));
+                const { frame } = markerFrame(shape, name, 'Chart');
+                const graphic = append(frame, drawingNs, 'a:graphic');
+                const data = append(graphic, drawingNs, 'a:graphicData', { uri: chartNs });
+                append(data, chartNs, 'c:chart').setAttributeNS(officeRelNs, 'r:id', relationshipId);
+                await graphics.writeChartParts(target.options, chartId, templates);
+                append(types.documentElement, contentTypesNs, 'Override', {
+                    PartName: '/' + chartPart,
+                    ContentType: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml'
+                });
+                append(types.documentElement, contentTypesNs, 'Override', {
+                    PartName: '/' + embeddingPart,
+                    ContentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                });
+                append(relationships.documentElement, packageRelNs, 'Relationship', {
+                    Id: relationshipId,
+                    Type: `${officeRelNs}/chart`,
+                    Target: path.relative(path.dirname(part), chartPart)
+                });
+                tree.replaceChild(frame, shape);
             }
-            await graphics.writeChartParts(options, chartId, templates);
-            append(types.documentElement, contentTypesNs, 'Override', {
-                PartName: '/' + chartPart,
-                ContentType: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml'
-            });
-            append(types.documentElement, contentTypesNs, 'Override', {
-                PartName: '/' + embeddingPart,
-                ContentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-            });
-            append(relationships.documentElement, packageRelNs, 'Relationship', {
-                Id: relationshipId,
-                Type: `${officeRelNs}/chart`,
-                Target: path.relative(path.dirname(part), chartPart)
-            });
-            tree.replaceChild(frame, shape);
+            let replacement = replacements.get(name);
+            if (!replacement) {
+                replacement = { handle: name, count: 0, slideNumbers: [] };
+                replacements.set(name, replacement);
+            }
+            replacement.count++;
+            if (!replacement.slideNumbers.includes(slideNumber)) replacement.slideNumbers.push(slideNumber);
         }
         zip.file(part, serialize(document));
-        zip.file(relPart, serialize(relationships));
+        if (placeholders.some(({ target }) => target.kind === 'chart')) zip.file(relPart, serialize(relationships));
     }
-    zip.file(typesPart, serialize(types));
-    return xml.generateBuffer();
+    if (chartId) zip.file(typesPart, serialize(types));
+    return { buffer: await xml.generateBuffer(), replacements: Array.from(replacements.values()) };
 }

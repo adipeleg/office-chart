@@ -1,5 +1,5 @@
 /// <reference types="node" preserve="true" />
-import { IPPTChartData, IPptTableOpt, PptxChartPlaceholderInput } from './../xlsx/models/data.model';
+import { PowerPointChartOptions, IPptTableOpt, PowerPointChartPlaceholderInput, PptxTemplateContent } from './../xlsx/models/data.model';
 import { XlsxGenerator } from './../xlsx/xlsxGenerator';
 import { PptTool } from './pptTool';
 import { XmlTool } from "../xmlTool";
@@ -10,10 +10,20 @@ import { ChartTool } from '../xlsx/chartTool';
 export class PptxGenetator {
     public static async fillChartPlaceholders(
         input: string | Buffer,
-        charts: PptxChartPlaceholderInput
+        charts: PowerPointChartPlaceholderInput
     ): Promise<Buffer> {
+        const { buffer } = await PptxGenetator.fillChartPlaceholdersWithReport(input, charts);
+        return buffer;
+    }
+
+    public static async fillChartPlaceholdersWithReport(input: string | Buffer, charts: PowerPointChartPlaceholderInput) {
         const { fillChartPlaceholders }: typeof import('./chartPlaceholders') = require('./chartPlaceholders');
         return fillChartPlaceholders(input, charts);
+    }
+
+    public static async fillTemplate(input: string | Buffer, content: PptxTemplateContent) {
+        const { fillPowerPointTemplate }: typeof import('./chartPlaceholders') = require('./chartPlaceholders');
+        return fillPowerPointTemplate(input, content);
     }
 
     private xmlTool: XmlTool = new XmlTool();
@@ -36,7 +46,7 @@ export class PptxGenetator {
             addSubTitle: async (text?: string | null, opt?: ITextModel) => await this.pptTool.addSubTitle(slide, id, text, opt),
             addText: async (text?: string | null, opt?: ITextModel) => await this.pptTool.addText(slide, id, text, opt),
             addTable: async (data: any[][], opt?: IPptTableOpt) => { return this.pptGraphicTool.writeTable(id, slide, data, opt) },
-            addChart: async (opt: IPPTChartData) => await this.pptGraphicTool.addChart(slide, opt, id)
+            addChart: async (opt: PowerPointChartOptions) => await this.pptGraphicTool.addChart(slide, opt, id)
         }
     }
 

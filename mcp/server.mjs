@@ -25,25 +25,44 @@ const chartTitle = z.union([
   z.string().min(1),
   z.object({ name: z.string().min(1), color: color.optional(), size: size.optional() }),
 ]);
+const tickMark = z.enum(["none", "inside", "outside", "cross"]);
+const axis = z.object({
+  majorTickMark: tickMark.optional(),
+  minorTickMark: tickMark.optional(),
+  title: z.string().optional(),
+  numberFormat: z.string().min(1).optional(),
+});
+const chartType = z.enum(["line", "bar", "pie", "scatter"]).describe("Use bar for a column chart");
 const chartStyle = {
   title: chartTitle,
   rgbColors: z.array(color).optional(),
   marker: z.object({ size: z.number().int().min(2).max(72).optional(),
     shape: z.enum(["circle", "square", "diamond", "triangle", "x", "star", "dot", "dash", "plus", "none", "auto"]).optional() }).optional(),
   lineWidth: size.optional(),
+  axes: z.object({ x: axis.optional(), y: axis.optional() }).optional(),
+  legend: z.enum(["top", "bottom", "left", "right", "none"]).optional(),
 };
 const rows = z.array(z.array(z.union([z.string(), z.number()])).min(1)).min(1);
 
 const powerpointChart = z.object({
   ...chartStyle,
-  type: z.enum(["line", "bar"]).describe("Use bar for a column chart"),
+  type: chartType,
   data: z.union([
     z.array(series).min(1),
     rows.min(2),
   ]).describe("Named series with shared category labels, or a table with a category header row"),
   labels: z.boolean().optional().describe("For table data, set true when the first column names each series"),
-}).superRefine(({ data, labels }, context) => {
+}).superRefine(({ type, data, labels }, context) => {
   const first = data[0];
+  if (type === "pie" && data.length !== (Array.isArray(first) ? 2 : 1)) {
+    context.addIssue({ code: "custom", path: ["data"], message: "Pie charts require exactly one series" });
+  }
+  if (type === "scatter") {
+    const categories = Array.isArray(first) ? first.slice(labels ? 1 : 0) : first.labels;
+    if (categories.some(value => String(value).trim() === "" || !Number.isFinite(Number(value)))) {
+      context.addIssue({ code: "custom", path: ["data"], message: "Scatter charts require numeric X values" });
+    }
+  }
   if (Array.isArray(first)) {
     const offset = labels ? 1 : 0;
     if (first.length <= offset || data.slice(1).some(row =>
@@ -60,16 +79,17 @@ const powerpointChart = z.object({
 const placeholderChart = powerpointChart.safeExtend({
   handle: z.string().trim().min(1).regex(/^[^{}]+$/).describe("Text inside the template marker, without braces"),
 });
-const tickMark = z.enum(["none", "inside", "outside", "cross"]);
-const axis = z.object({ majorTickMark: tickMark.optional(), minorTickMark: tickMark.optional() });
 const cellRange = z.string().trim().min(1);
 const excelChart = z.object({
   ...chartStyle,
-  type: z.enum(["line", "bar", "pie", "scatter"]),
+  type: chartType,
   range: cellRange.describe("Worksheet cell range such as A1:C4"),
   categoryLabels: z.enum(["row", "column"]).optional(),
   labels: z.boolean().optional(),
-  axes: z.object({ x: axis.optional(), y: axis.optional() }).optional(),
+  anchor: z.object({
+    row: z.number().int().min(0).max(1048575),
+    column: z.number().int().min(0).max(16383),
+  }).optional(),
 });
 const worksheet = z.object({
   name: z.string().trim().min(1).max(31)
@@ -79,6 +99,7 @@ const worksheet = z.object({
   rows: rows.optional(),
   merges: z.array(cellRange).optional(),
   chart: excelChart.optional(),
+  charts: z.array(excelChart).optional(),
 });
 const slideText = z.union([
   z.string().min(1),
@@ -87,16 +108,23 @@ const slideText = z.union([
     options: coordinates.extend({ color: color.optional(), size: size.optional() }).optional(),
   }),
 ]);
+const tableRows = rows.refine(table => table.every(row => row.length === table[0].length), "Use equal-length table rows");
+const slideTable = z.object({
+  rows: tableRows,
+  options: coordinates.extend({ rowHeight: size.optional(), colWidth: size.optional() }).optional(),
+});
+const slideChart = powerpointChart.safeExtend({ location: coordinates.optional() });
 const slide = z.object({
   title: slideText.optional(),
   subtitle: slideText.optional(),
   text: z.array(slideText).optional(),
-  table: z.object({
-    rows: rows.refine(table => table.every(row => row.length === table[0].length), "Use equal-length table rows"),
-    options: coordinates.extend({ rowHeight: size.optional(), colWidth: size.optional() }).optional(),
-  }).optional(),
-  chart: powerpointChart.safeExtend({ location: coordinates.optional() }).optional(),
-}).refine(spec => !spec.table || !spec.chart, "Use a table or a chart on a generated slide. Put the other on a separate slide.");
+  table: slideTable.optional(),
+  chart: slideChart.optional(),
+  elements: z.array(z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("table"), table: slideTable }),
+    z.object({ kind: z.literal("chart"), chart: slideChart }),
+  ])).optional(),
+});
 
 function documentPath(extension) {
   return z.string().min(1).refine(
@@ -145,24 +173,58 @@ const outputSchema = z.object({ outputPath: z.string() });
 const annotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 
 function createServer(workspace) {
-  const server = new McpServer({ name: "office-chart-mcp", version: "0.1.0" });
+  const server = new McpServer({ name: "office-chart-mcp", version: "0.1.2" });
 
-  server.registerTool("fill_powerpoint_charts", {
-    description: "Replace named text boxes like {{sales}} in a PowerPoint template with editable charts. Save a new .pptx in the workspace.",
-    inputSchema: z.object({
-      templatePath: pptxPath.describe("Existing PowerPoint file inside the workspace"),
-      outputPath: pptxPath.describe("New PowerPoint file inside an existing workspace directory"),
-      charts: z.array(placeholderChart).min(1),
-    }),
-    outputSchema,
-    annotations,
-  }, async ({ templatePath, outputPath, charts }) => {
+  const templatePaths = {
+    templatePath: pptxPath.describe("Existing PowerPoint file inside the workspace"),
+    outputPath: pptxPath.describe("New PowerPoint file inside an existing workspace directory"),
+  };
+  const reportSchema = outputSchema.extend({
+    replacements: z.array(z.object({
+      handle: z.string(),
+      count: z.number().int().positive(),
+      slideNumbers: z.array(z.number().int().positive()),
+    })),
+  });
+
+  async function fillTemplate({ templatePath, outputPath, ...content }) {
     const template = insideWorkspace(workspace, resolve(workspace, templatePath));
     const input = insideWorkspace(workspace, await realpath(template));
     if (!(await stat(input)).isFile()) throw new Error("The template must be a regular .pptx file");
-    return saveDocument(workspace, outputPath, "PowerPoint presentation",
-      () => PptxGenetator.fillChartPlaceholders(input, charts));
-  });
+    let replacements;
+    const result = await saveDocument(workspace, outputPath, "PowerPoint presentation", async () => {
+      const report = await PptxGenetator.fillTemplate(input, content);
+      replacements = report.replacements;
+      return report.buffer;
+    });
+    result.structuredContent.replacements = replacements;
+    const summary = replacements.map(({ handle, count, slideNumbers }) =>
+      `${handle}: ${count} ${count === 1 ? "replacement" : "replacements"} (${slideNumbers.length === 1 ? "slide" : "slides"} ${slideNumbers.join(", ")})`
+    ).join("\n");
+    if (summary) result.content.push({ type: "text", text: summary });
+    return result;
+  }
+
+  server.registerTool("fill_powerpoint_charts", {
+    description: "Replace named text boxes like {{sales}} in a PowerPoint template with editable charts. Save a new .pptx in the workspace.",
+    inputSchema: z.object({ ...templatePaths, charts: z.array(placeholderChart).min(1) }),
+    outputSchema: reportSchema,
+    annotations,
+  }, fillTemplate);
+
+  const handle = z.string().trim().min(1).regex(/^[^{}]+$/);
+  server.registerTool("fill_powerpoint_template", {
+    description: "Replace PowerPoint markers with text, editable tables, and editable charts in one call.",
+    inputSchema: z.object({
+      ...templatePaths,
+      charts: z.array(placeholderChart).optional(),
+      text: z.record(handle, z.string()).optional(),
+      tables: z.record(handle, tableRows).optional(),
+    }).refine(spec => spec.charts?.length || Object.keys(spec.text ?? {}).length ||
+      Object.keys(spec.tables ?? {}).length, "Supply at least one replacement"),
+    outputSchema: reportSchema,
+    annotations,
+  }, fillTemplate);
 
   server.registerTool("create_excel_workbook", {
     description: "Create an Excel workbook with one or more worksheets, tables, merged cells, and editable charts.",
@@ -181,7 +243,9 @@ function createServer(workspace) {
         const sheet = await workbook.createWorksheet(spec.name);
         if (spec.rows) await sheet.addTable(spec.rows);
         for (const merge of spec.merges || []) await sheet.mergeCells(merge);
-        if (spec.chart) await sheet.addChart(chartOptions(spec.chart));
+        for (const chart of [...(spec.chart ? [spec.chart] : []), ...(spec.charts ?? [])]) {
+          await sheet.addChart(chartOptions(chart));
+        }
       }
       return workbook.generate("", "buffer");
     });
@@ -203,6 +267,10 @@ function createServer(workspace) {
         for (const text of spec.text || []) await addSlideText(page.addText, text);
         if (spec.table) await page.addTable(spec.table.rows, spec.table.options);
         if (spec.chart) await page.addChart(chartOptions(spec.chart));
+        for (const element of spec.elements ?? []) {
+          if (element.kind === "table") await page.addTable(element.table.rows, element.table.options);
+          else await page.addChart(chartOptions(element.chart));
+        }
       }
       return presentation.generate("", "buffer");
     });
